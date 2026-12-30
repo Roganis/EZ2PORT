@@ -204,6 +204,57 @@ esp_err_t profiles_save(const uint8_t *uid, uint8_t uid_size,
     return err;
 }
 
+int profiles_take(const profile_info_t *from)
+{
+    profile_info_t *slot = NULL;
+
+    if (from->uid_size == 0 || from->uid_size > sizeof(from->uid)) {
+        return -1;
+    }
+    for (size_t i = 0; i < s_count && !slot; i++) {
+        if (uid_equal(&s_profiles[i], from->uid, from->uid_size)) {
+            slot = &s_profiles[i];
+        }
+    }
+    if (slot && slot->plays > from->plays) {
+        return 0;
+    }
+    if (slot && slot->plays == from->plays && slot->has_pin == from->has_pin &&
+        strcmp(slot->name, from->name) == 0 &&
+        memcmp(slot->pin_hash, from->pin_hash, sizeof(slot->pin_hash)) == 0 &&
+        memcmp(&slot->opts, &from->opts, sizeof(slot->opts)) == 0) {
+        return 0;
+    }
+    if (!slot) {
+        if (s_count < PROFILE_MAX_COUNT) {
+            slot = &s_profiles[s_count++];
+        } else {
+            slot = &s_profiles[0];
+            for (size_t i = 1; i < s_count; i++) {
+                if (s_profiles[i].plays < slot->plays) {
+                    slot = &s_profiles[i];
+                }
+            }
+        }
+        memset(slot, 0, sizeof(*slot));
+        memcpy(slot->uid, from->uid, sizeof(slot->uid));
+        slot->uid_size   = from->uid_size;
+        slot->last.place = -1;
+    }
+    strlcpy(slot->name, from->name, sizeof(slot->name));
+    memcpy(slot->pin_hash, from->pin_hash, sizeof(slot->pin_hash));
+    slot->has_pin = from->has_pin;
+    slot->plays   = from->plays;
+    slot->opts    = from->opts;
+    gameopts_sanitise(&slot->opts);
+    return flush() == ESP_OK ? 1 : -1;
+}
+
+const profile_info_t *profiles_at(size_t i)
+{
+    return i < s_count ? &s_profiles[i] : NULL;
+}
+
 bool profiles_check_pin(const uint8_t *uid, uint8_t uid_size, const char *pin)
 {
     const profile_info_t *p = profiles_lookup(uid, uid_size);

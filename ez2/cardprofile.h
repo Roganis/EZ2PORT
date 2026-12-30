@@ -14,6 +14,15 @@
  * in the game (ez2_card_msg_options), so what it says at the sign-in is that,
  * or something newer picked on its screen.
  *
+ * A PLAYER IS KNOWN TO EVERY READER. A reader has its players in itself: the
+ * name, the PIN (a hash of it) and the options. The card's file has them as well
+ * (`ez2_card_reader`), and each card tapped, known there or not, is answered with
+ * them (`player`), so that whoever made their profile on one reader has it on the
+ * other, and on a new one. `plays` counts the sign-ins and is the age of what a
+ * reader knows: more of them than in the file is news, as many or fewer is not.
+ * A reader is asked once for all it has (`players`), for those from before this.
+ * Since version 8 of the reader's program; an older one goes on by itself.
+ *
  * NOT KEPT FROM PLAY: the note order and the auto assist, which change what a
  * score is worth and are easily forgotten on. Picked on the reader's own screen
  * they are applied; the game never writes them there. */
@@ -36,6 +45,17 @@ extern "C" {
 #define EZ2_CARD_SONG 64            /* a song table key, and its end */
 #define EZ2_CARD_RECENT 30          /* songs of a mode, the last one first */
 #define EZ2_CARD_CAT_OWN 999        /* last_cat: the player's own tab, whichever side they are on */
+
+/* The fourteen option words, by the enum below. */
+#define EZ2_CARD_OPTWORDS 14
+#define EZ2_CARD_PIN 32             /* the hash, in hex */
+
+typedef struct ez2_card_reader {
+    int  plays;                     /* sign-ins; -1 = no reader has told of this card yet */
+    char name[24];                  /* as it was typed there: longer than the game's */
+    char pin[EZ2_CARD_PIN + 1];     /* "" = a card with none */
+    int  opts[EZ2_CARD_OPTWORDS];   /* with the ones the game has no use for */
+} ez2_card_reader;
 
 typedef struct ez2_card {
     char name[EZ2_RANK_NAME + 1];   /* the name entry's; "" = none yet */
@@ -61,6 +81,7 @@ typedef struct ez2_card {
     ez2_search search;              /* the reader's search page, as it was left */
     int  search_on;                 /* its songs are in the player's tab: what they played last is, else */
     int  stages;                    /* played, for the record */
+    ez2_card_reader reader;         /* what a reader has to know of its player */
 } ez2_card;
 
 void ez2_card_defaults(ez2_card *c);
@@ -95,6 +116,8 @@ typedef struct ez2_card_opts {
     int v[EZ2_CARDOPT_COUNT];
 } ez2_card_opts;
 
+typedef char ez2_card_optwords_check[EZ2_CARD_OPTWORDS == EZ2_CARDOPT_COUNT ? 1 : -1];
+
 void ez2_card_take(ez2_card *c, const ez2_card_opts *o);    /* the reader's into the card's */
 void ez2_card_give(const ez2_card *c, ez2_card_opts *o);    /* and back; the rest untouched */
 
@@ -116,12 +139,16 @@ enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
        EZ2_CARD_RANK,               /* its rank page wants songs, from `at` on */
        EZ2_CARD_SEARCH,             /* its search page; no card */
        EZ2_CARD_UPDATE,             /* the reader's own program is being replaced */
+       EZ2_CARD_PLAYER,             /* one of the players it has, when asked for them */
        EZ2_CARD_TAP };              /* any card at all, before anybody signs in */
 
 typedef struct ez2_card_event {
     int  what;                      /* EZ2_CARD_* */
     char uid[64];
     char name[32];                  /* as the reader has it */
+    int  plays;                     /* SIGNIN, PLAYER, TAP: -1 = not said */
+    int  has_pin;                   /* SIGNIN, PLAYER: `pin` was in it: a reader that shares its players */
+    char pin[EZ2_CARD_PIN + 1];
     ez2_card_opts opts;
     ez2_card_skins skins;
     int  side;                      /* HELLO: 1 or 2 */
@@ -149,6 +176,10 @@ int  ez2_card_event_parse(const char *line, ez2_card_event *e);
  * eight of them at most, no blanks at the end. */
 void ez2_card_name(const char *from, char out[EZ2_RANK_NAME + 1]);
 
+/* A reader's player into the card's file: 1 = something in it is new. `known`: the
+ * file was there. Its options stand then, being those of the last credit. */
+int  ez2_card_learn(ez2_card *c, const ez2_card_event *e, int known);
+
 /* Lines for the reader, newline and all; 0 when one does not fit. The reader
  * drops a line past 255 characters with its five of prefix, and takes an option
  * left out for off, so only what is set is sent. */
@@ -161,6 +192,12 @@ size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
 size_t ez2_card_msg_signout(char *out, size_t n);
 /* Whose reader it is, 1 or 2: it keeps it, and says `hello` with it. */
 size_t ez2_card_msg_side(char *out, size_t n, int side);
+/* All of a player, for a reader of version 8 on, which takes a line this long. `c` 0,
+ * or with nothing of a reader's in it: nobody has made a profile with this card. */
+#define EZ2_CARD_LONG 620
+size_t ez2_card_msg_player(char *out, size_t n, const char *uid, const ez2_card *c);
+/* Asks for every player it has. */
+size_t ez2_card_msg_players(char *out, size_t n);
 /* Asks for that `hello`. */
 size_t ez2_card_msg_hello(char *out, size_t n);
 /* The dial in the song being played, for the reader's speed page: with `song` as

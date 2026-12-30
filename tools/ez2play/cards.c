@@ -21,6 +21,11 @@
  * one reader for the cabinet. JUDGEMENT CHANGE and the auto assist are the
  * stage's and not a side's: player one's card has the say.
  *
+ * ONE SET OF PLAYERS FOR BOTH READERS: a card that is tapped is answered at once,
+ * in a song too, with what the game has of its player (ez2/cardprofile.h), so that
+ * nobody registers twice. What the readers had by themselves is asked for when
+ * one says `hello`.
+ *
  * With no card nothing here does anything: the credit starts from the game's
  * defaults, as the cabinet's does. Never in faithful mode. */
 #include "ez2play.h"
@@ -89,6 +94,7 @@ static struct {
     Side        side[EZ2_PLAYERS];
     int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
     int         told[EZ_PLUGINS];       /* ...and it said so itself */
+    int         ask[EZ_PLUGINS];        /* to be asked for the players it has */
     int         playing;
     int         duo;                    /* two play it, however the song was started */
     double      play_at;                /* the last look, and the last word */
@@ -314,6 +320,13 @@ static void save_card(Side *s)
         return;
     if (!ez2_vfs_makedirs(s->path) || !ez2_card_save(s->path, &s->card))
         fprintf(stderr, "card: the settings could not be saved (%s)\n", s->path);
+}
+
+/* The options its reader has now, into the file: the other reader's are from there. */
+static void player_keep(Side *s)
+{
+    memcpy(s->card.reader.opts, s->opts.v, sizeof s->card.reader.opts);
+    save_card(s);
 }
 
 /* THE LANE COVER, and the lift with it, is a side's own, card or none: a card keeps it, and a player
@@ -875,26 +888,83 @@ static void rank_rows(const Side *s, int at)
     }
 }
 
+/* ---- the players, for every reader ------------------------------------------------ */
+
+/* A card's file: its leaf, and where it is ("" = nowhere). 0 = not a card. */
+static int card_file(const char *uid, char leaf[64], char *path, size_t n)
+{
+    char sub[80];
+
+    if (!ez2_card_leaf(uid, leaf, 64))
+        return 0;
+    snprintf(sub, sizeof sub, "cards/%s", leaf);
+    if (!ez2_cfgfile(sub, path, n))
+        path[0] = 0;
+    return 1;
+}
+
+/* A card is on reader `from`, which waits for this before it says that nobody has
+ * made a profile with it. An older one passes over the answer. */
+static void player_tell(int from, const char *uid)
+{
+    char leaf[64], path[2048], line[EZ2_CARD_LONG + 1];
+    ez2_card c;
+
+    if (card_file(uid, leaf, path, sizeof path) &&
+        ez2_card_msg_player(line, sizeof line, uid, ez2_card_load(path, &c) ? &c : 0))
+        ezPluginSendTo(from, line);
+}
+
+/* One of the players a reader has. */
+static void player_learn(const ez2_card_event *e)
+{
+    char leaf[64], path[2048];
+    ez2_card c;
+    int k, known;
+
+    for (k = 0; k < EZ2_PLAYERS; k++)
+        if (C.side[k].in && strcmp(C.side[k].uid, e->uid) == 0)
+            return;                     /* playing: the sign-in said it */
+    if (!card_file(e->uid, leaf, path, sizeof path) || !path[0])
+        return;
+    known = ez2_card_load(path, &c);
+    if (!ez2_card_learn(&c, e, known))
+        return;
+    ezLogf("card: a reader's player, for the other one too (cards/%s)\n", leaf);
+    if (!ez2_vfs_makedirs(path) || !ez2_card_save(path, &c))
+        fprintf(stderr, "card: a player could not be saved (%s)\n", path);
+}
+
 static void sign_in(Side *s, const ez2_card_event *e)
 {
     Side *other = &C.side[s == C.side];
-    char leaf[64], sub[80], text[64], line[EZ2_CARD_LINE + 1];
-    int known;
+    char leaf[64], text[64], path[2048], line[EZ2_CARD_LONG + 1];
+    int known, stale;
 
     if (s->in && strcmp(s->uid, e->uid) == 0)
         return;
-    if (!ez2_card_leaf(e->uid, leaf, sizeof leaf))
+    if (!card_file(e->uid, leaf, path, sizeof path))
         return;
     if (other->in && strcmp(other->uid, e->uid) == 0)
         sign_out(other, 1);             /* the player changed sides */
-    snprintf(sub, sizeof sub, "cards/%s", leaf);
-    if (!ez2_cfgfile(sub, s->path, sizeof s->path))
-        s->path[0] = 0;
+    snprintf(s->path, sizeof s->path, "%s", path);
     snprintf(s->uid, sizeof s->uid, "%s", e->uid);
     known = ez2_card_load(s->path, &s->card);
-    s->opts = e->opts;
-    ez2_card_take(&s->card, &s->opts);
-    ez2_card_take_skins(&s->card, &e->skins);
+    /* A reader that shares its players, and had not heard of this one's last credit:
+     * the answer to its tap came too late. */
+    stale = known && e->has_pin && e->plays <= s->card.reader.plays;
+    if (stale) {
+        memcpy(s->opts.v, s->card.reader.opts, sizeof s->opts.v);
+        s->opts.have = 1;
+        ez2_card_give(&s->card, &s->opts);
+        send(s, ez2_card_msg_player(line, sizeof line, e->uid, &s->card), line);
+    } else {
+        s->opts = e->opts;
+        ez2_card_take(&s->card, &s->opts);
+        ez2_card_take_skins(&s->card, &e->skins);
+        if (ez2_card_learn(&s->card, e, known))
+            player_keep(s);
+    }
     ez2_covers_clamp(&s->card.covers);
     if (!s->card.name[0])
         ez2_card_name(e->name, s->card.name);
@@ -905,10 +975,10 @@ static void sign_in(Side *s, const ez2_card_event *e)
         snprintf(text, sizeof text, "WELCOME %s%s", known ? "BACK " : "", s->card.name);
     else
         snprintf(text, sizeof text, known ? "CARD READ" : "NEW CARD");
-    ezLogf("card: %s signed in (%s, side %d)\n", known ? "a known card" : "a new card", sub,
+    ezLogf("card: %s signed in (cards/%s, side %d)\n", known ? "a known card" : "a new card", leaf,
            (int)(s - C.side) + 1);
     send(s, ez2_card_msg_text(line, sizeof line, "accepted", text), line);
-    if (known && !e->skins.have)
+    if (known && !stale && !e->skins.have)
         send(s, ez2_card_msg_skins(line, sizeof line, &s->card), line);
     s->cover = s->card.covers;
     s->cover_new = 0;
@@ -964,8 +1034,18 @@ static void take_line(int from, const char *line)
     ez2_card_event e;
     Side *s;
 
-    if (!ez2_card_event_parse(line, &e) || e.what == EZ2_CARD_TAP)
-        return;                         /* a tap is not yet anybody */
+    if (!ez2_card_event_parse(line, &e))
+        return;
+    if (e.what == EZ2_CARD_TAP) {       /* not yet anybody */
+        player_tell(from, e.uid);
+        return;
+    }
+    if (e.what == EZ2_CARD_PLAYER) {
+        player_learn(&e);
+        return;
+    }
+    if (e.what == EZ2_CARD_HELLO)
+        C.ask[from] = 1;
     if (e.what == EZ2_CARD_UPDATE) {
         char said[64];
 
@@ -995,6 +1075,7 @@ static void take_line(int from, const char *line)
             s->opts = e.opts;
             ez2_card_take(&s->card, &s->opts);
             ez2_card_take_skins(&s->card, &e.skins);
+            player_keep(s);
             s->opts_done = s->done = 0;
         }
     }
@@ -1075,6 +1156,12 @@ void cards_tick(void)
     C.nwait = 0;
     while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
         take_line(from, line);
+    for (k = 0; k < EZ_PLUGINS; k++)
+        if (C.ask[k]) {
+            C.ask[k] = 0;
+            if (ez2_card_msg_players(line, sizeof line))
+                ezPluginSendTo(k, line);
+        }
     while (C.fake && ezCardKeyTake())
         fake_tap();
     find_tempos(3.0);
@@ -1264,6 +1351,8 @@ void cards_setup_page(int frame_limit, const char *shot)
         C.setup = 0;
         if (ez2_card_msg_signout(line, sizeof line))
             ezPluginSend(line);         /* one who signed in on its screen meanwhile */
+        for (k = 0; k < EZ_PLUGINS; k++)
+            C.ask[k] = C.of[k] != 0;    /* what it said of its players went by */
     }
 }
 
@@ -1315,7 +1404,12 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
             cover_take(duo ? s : cover_side(0), &e);
         } else if (e.what == EZ2_CARD_HELLO) {
             (void)side_of(from, &e);
-        } else if (e.what != EZ2_CARD_TAP && C.nwait < WAITING) {
+            C.ask[from] = 1;
+        } else if (e.what == EZ2_CARD_TAP) {
+            player_tell(from, e.uid);   /* one small file, and somebody waits */
+        } else if (e.what == EZ2_CARD_PLAYER) {
+            C.ask[from] = 1;            /* these can: again at the next menu */
+        } else if (C.nwait < WAITING) {
             /* a card: its file, its welcome and its chime are not for now */
             C.wait[C.nwait].from = from;
             snprintf(C.wait[C.nwait++].line, sizeof C.wait[0].line, "%s", line);
@@ -1482,8 +1576,8 @@ static void stage_done(Side *s, const PlayResult *r, const ez2_score *sc, long t
 
     s->card.stages++;
     s->cover_new = 0;
-    save_card(s);
     ez2_card_give(&s->card, &s->opts);
+    player_keep(s);
     send(s, ez2_card_msg_options(line, sizeof line, &s->opts), line);
     send(s, ez2_card_msg_skins(line, sizeof line, &s->card), line);
     send(s, ez2_card_msg_result(line, sizeof line, r->id.stem[0] ? r->id.stem : r->id.song,

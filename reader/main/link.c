@@ -23,7 +23,7 @@ static const char *TAG = "link";
 #define EVENT_PREFIX  "@NFC "
 #define CMD_PREFIX    "@CMD "
 #undef  LINE_MAX
-#define LINE_MAX      256
+#define LINE_MAX      640                /* a whole player */
 
 static link_cmd_cb_t s_on_command;
 static bool          s_host_seen;
@@ -118,20 +118,82 @@ void link_emit_card(const char *uid_hex, bool known)
     emit(o);
 }
 
-void link_emit_signin(const char *uid_hex, const char *name, uint32_t plays,
-                      const game_opts_t *opts, const uint8_t *skins)
+static void emit_player(const char *ev, const char *uid_hex, const profile_info_t *p, const uint8_t *skins)
 {
+    char   pin[2 * sizeof p->pin_hash + 1] = "";
     cJSON *o = cJSON_CreateObject();
     if (!o) {
         return;
     }
-    cJSON_AddStringToObject(o, "ev", "signin");
+    for (size_t i = 0; p->has_pin && i < sizeof p->pin_hash; i++) {
+        snprintf(pin + 2 * i, 3, "%02x", p->pin_hash[i]);
+    }
+    cJSON_AddStringToObject(o, "ev", ev);
     cJSON_AddStringToObject(o, "uid", uid_hex);
-    cJSON_AddStringToObject(o, "name", name);
-    cJSON_AddNumberToObject(o, "plays", plays);
-    add_opts(o, opts);
+    cJSON_AddStringToObject(o, "name", p->name);
+    cJSON_AddStringToObject(o, "pin", pin);
+    cJSON_AddNumberToObject(o, "plays", p->plays);
+    add_opts(o, &p->opts);
     add_skins(o, skins);
     emit(o);
+}
+
+void link_emit_signin(const char *uid_hex, const profile_info_t *p, const uint8_t *skins)
+{
+    emit_player("signin", uid_hex, p, skins);
+}
+
+void link_emit_player(const char *uid_hex, const profile_info_t *p, const uint8_t *skins)
+{
+    emit_player("player", uid_hex, p, skins);
+}
+
+/* Hex into `out`: how many bytes, 0 for anything else or more than `most`. */
+static uint8_t read_hex(const cJSON *v, uint8_t *out, size_t most)
+{
+    const char *s = cJSON_IsString(v) ? v->valuestring : "";
+    size_t      n = strlen(s);
+
+    if (n % 2 || n / 2 > most || strspn(s, "0123456789abcdefABCDEF") != n) {
+        return 0;
+    }
+    for (size_t i = 0; i < n / 2; i++) {
+        const char two[3] = { s[2 * i], s[2 * i + 1], 0 };
+        out[i] = (uint8_t)strtol(two, NULL, 16);
+    }
+    return (uint8_t)(n / 2);
+}
+
+/* A `player`. False when its uid is not one, or its PIN is there and is not a hash:
+ * a profile must not come out with none. */
+static bool read_player(const cJSON *root, const game_opts_t *opts, profile_info_t *p, bool *known)
+{
+    const cJSON *name  = cJSON_GetObjectItemCaseSensitive(root, "name");
+    const cJSON *pin   = cJSON_GetObjectItemCaseSensitive(root, "pin");
+    const cJSON *plays = cJSON_GetObjectItemCaseSensitive(root, "plays");
+
+    memset(p, 0, sizeof *p);
+    p->uid_size = read_hex(cJSON_GetObjectItemCaseSensitive(root, "uid"), p->uid, sizeof p->uid);
+    if (p->uid_size == 0) {
+        return false;
+    }
+    *known = cJSON_IsString(name) && cJSON_IsNumber(plays) && opts;
+    if (!*known) {
+        return true;
+    }
+    if (!cJSON_IsString(pin)) {
+        return false;
+    }
+    if (pin->valuestring[0]) {
+        if (read_hex(pin, p->pin_hash, sizeof p->pin_hash) != sizeof p->pin_hash) {
+            return false;
+        }
+        p->has_pin = true;
+    }
+    snprintf(p->name, sizeof p->name, "%s", name->valuestring);
+    p->plays = plays->valuedouble > 0 ? (uint32_t)plays->valuedouble : 0;
+    p->opts  = *opts;
+    return true;
 }
 
 void link_emit_signout(const char *uid_hex, const game_opts_t *opts)
@@ -265,6 +327,8 @@ static link_cmd_t parse_cmd(const char *name)
     if (strcmp(name, "rankrow")  == 0) return LINK_CMD_RANKROW;
     if (strcmp(name, "search")   == 0) return LINK_CMD_SEARCH;
     if (strcmp(name, "searchrow") == 0) return LINK_CMD_SEARCHROW;
+    if (strcmp(name, "player")   == 0) return LINK_CMD_PLAYER;
+    if (strcmp(name, "players")  == 0) return LINK_CMD_PLAYERS;
     if (strcmp(name, "family")   == 0) return LINK_CMD_FAMILY;
     return LINK_CMD_UNKNOWN;
 }
@@ -330,6 +394,11 @@ static void handle_line(char *line)
             p.search[i] = cJSON_IsNumber(v) ? v->valueint : 0;
         }
 
+        profile_info_t player;
+        if (what == LINK_CMD_PLAYER && read_player(root, p.opts, &player, &p.known)) {
+            p.player = &player;
+        }
+
         s_host_seen = true;
         if (s_on_command) {
             s_on_command(what, &p);
@@ -379,7 +448,7 @@ esp_err_t link_init(link_cmd_cb_t on_command)
         return err;                               /* INVALID_STATE = already up */
     }
 
-    if (xTaskCreate(link_task, "link", 4096, NULL, 4, NULL) != pdPASS) {
+    if (xTaskCreate(link_task, "link", 6144, NULL, 4, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
 

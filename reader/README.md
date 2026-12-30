@@ -73,9 +73,9 @@ In `ez2port/settings.ini`, set `CardReader = auto`, or the port's name. On Linux
 4. SEARCH moves the song list to your own tab, and finds songs by level, BPM, group (HOT or the others, as the rank has them), first letter, and what you have cleared. SHOW puts them in that tab.
 5. While a song plays, the screen is four bars for those: slide a finger on one to change it, tap it to turn it off or on.
 
-For two players, use two readers: on each, open RECENT and tap PLAYER 1 or PLAYER 2. The [wiki](https://github.com/Roganis/EZ2PORT/wiki/Player-Cards) has the rest.
+For two players, use two readers: on each, open RECENT and tap PLAYER 1 or PLAYER 2. A profile made on one works on the other: the game passes them on when a card is tapped. The [wiki](https://github.com/Roganis/EZ2PORT/wiki/Player-Cards) has the rest.
 
-A reader keeps 64 players in its own memory, with a hash of each PIN. **It is a convenience, not a lock**: a 4-digit PIN can be guessed by anybody who has the reader, and a card's number can be copied.
+A reader keeps 64 players in its own memory, and the game keeps them all in `ez2port/cards`, with a hash of each PIN. **It is a convenience, not a lock**: a 4-digit PIN can be guessed by anybody who has the reader or that folder, and a card's number can be copied.
 
 | On the screen | Meaning |
 |---|---|

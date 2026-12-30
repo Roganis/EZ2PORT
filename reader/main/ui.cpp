@@ -1095,6 +1095,19 @@ void ui_card(const char *uid, const char *kind, const char *name)
     go(name[0] ? PIN : PROMPT);
 }
 
+void ui_known(const char *name)
+{
+    const bool making = S == PROMPT || S == NAME || (S == PIN && s_setting);
+
+    if (!making && S != PIN) return;
+    copy(s_name, name);
+    if (!making) return;
+    s_pin[0] = s_error[0] = s_typed[0] = 0;
+    s_setting = s_busy = false;
+    s_alone = 0;
+    go(PIN);
+}
+
 void ui_pin_bad(const char *s)
 {
     copy(s_error, s);

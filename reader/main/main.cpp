@@ -45,6 +45,7 @@
 #define FLASH_MS           250
 #define SAME_CARD_HOLDOFF  2000000           /* us */
 #define PIN_MAX_TRIES      3
+#define ASK_MS             3000              /* how long the game may take to say whose card it is */
 
 static const char *TAG = "nfc";
 
@@ -59,6 +60,7 @@ static std::string g_in;                     /* the signed-in card, "" when nobo
 static game_opts_t g_opts;
 static uint8_t     g_skins[SKIN_MODES];       /* the panel of each mode */
 static uint8_t     g_side = 1;                /* whose reader this is, 1 or 2 */
+static bool        g_asked;                   /* the game was asked whose g_pending is, and no page is up yet */
 static bool        g_skins_known;             /* chosen once, here or in the game */
 
 /* ---- the worker ------------------------------------------------------------- */
@@ -143,15 +145,19 @@ static std::string describe(const last_play_t &l)
     return s;
 }
 
-static void signed_in(const std::string &name, uint32_t plays, const std::string &last)
+static void signed_in(void)
 {
+    const profile_info_t *p = profiles_lookup(g_pending.uid_byte, g_pending.size);
+    if (!p) return;
+    const std::string name = p->name, last = describe(p->last);
+    const uint32_t    plays = p->plays;
     g_in      = uid_text(g_pending, "");
     g_session = g_pending;
     ESP_LOGI(TAG, "signin %s / %s", g_in.c_str(), name.c_str());
     show_options();
     show_post([=] { ui_status("signed in", true); ui_session(name.c_str(), (int)plays, last.c_str()); });
     /* The options go with it: the game has all it needs in one message. */
-    link_emit_signin(g_in.c_str(), name.c_str(), plays, &g_opts, g_skins_known ? g_skins : nullptr);
+    link_emit_signin(g_in.c_str(), p, g_skins_known ? g_skins : nullptr);
     flash(0, 64, 24);
 }
 
@@ -164,8 +170,14 @@ static void signed_out(void)
     g_hold = false;
 }
 
+static void card_page(void);
+
 static void create(const std::string &name, const std::string &pin)
 {
+    if (profiles_lookup(g_pending.uid_byte, g_pending.size)) {      /* it came just now */
+        card_page();
+        return;
+    }
     const esp_err_t e = profiles_save(g_pending.uid_byte, g_pending.size, name.c_str(), pin.c_str());
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "profiles_save: %s", esp_err_to_name(e));
@@ -175,7 +187,7 @@ static void create(const std::string &name, const std::string &pin)
     ESP_LOGI(TAG, "registered \"%s\"", name.c_str());
     gameopts_defaults(&g_opts);
     g_skins_known = skins_load(g_pending.uid_byte, g_pending.size, g_skins);
-    signed_in(name, 0, "");
+    signed_in();
 }
 
 static void check_pin(const std::string &pin)
@@ -201,7 +213,7 @@ static void check_pin(const std::string &pin)
     const profile_info_t *p = profiles_lookup(g_pending.uid_byte, g_pending.size);
     if (p) g_opts = p->opts; else gameopts_defaults(&g_opts);
     g_skins_known = skins_load(g_pending.uid_byte, g_pending.size, g_skins);
-    signed_in(p ? p->name : "", p ? p->plays : 0, p ? describe(p->last) : "");
+    signed_in();
 }
 
 /* Leaving the options is what saves them: one write for the lot. */
@@ -252,6 +264,67 @@ static const UiHost HOST = {
     .cover        = [](const UiCover *c, int combo, int judge) { work([a = c[0], b = c[1], combo, judge] { const int all[] = { a.on, a.skin, a.at, b.on, b.skin, b.at, combo, judge }; link_emit_cover(all); }); },
     .search       = [](int what, int a, int b) { work([=] { link_emit_search(what, a, b); }); },
 };
+
+/* ---- the players, shared with the other reader ---------------------------------- */
+
+static bool is(const nfc_uid_t &u, const profile_info_t &p)
+{
+    return u.size == p.uid_size && memcmp(u.uid_byte, p.uid, p.uid_size) == 0;
+}
+
+/* The page for the card that was read: its PIN, or a new profile. */
+static void card_page(void)
+{
+    const profile_info_t *known = profiles_lookup(g_pending.uid_byte, g_pending.size);
+
+    g_asked = false;
+    show_post([text = uid_text(g_pending, ":"), kind = std::string(nfc_picc_type_str(g_pending.sak)), name = std::string(known ? known->name : "")] {
+        ui_card(text.c_str(), kind.c_str(), name.c_str());
+    });
+    if (known) flash(0, 24, 48); else flash(48, 32, 0);
+}
+
+/* What the game knows of a card. It comes for each one read here, and may come late:
+ * the page to make a profile on is then left for the PIN's. */
+static void player(profile_info_t p, bool known, const uint8_t *skins, bool with_skins)
+{
+    const bool waiting = g_hold && g_in.empty() && is(g_pending, p);
+    if (!known) {
+        if (waiting && g_asked) card_page();
+        return;
+    }
+    const int done = profiles_take(&p);
+    if (with_skins && done >= 0) skins_save(p.uid, p.uid_size, skins);
+    if (done < 0) ESP_LOGW(TAG, "a player was not kept");
+    if (!g_in.empty() && is(g_session, p)) {
+        /* signed in before it came: what they had on the other reader */
+        const profile_info_t *now = profiles_lookup(p.uid, p.uid_size);
+        if (done > 0 && now) {
+            g_opts        = now->opts;
+            g_skins_known = skins_load(p.uid, p.uid_size, g_skins);
+            show_options();
+        }
+    } else if (waiting && g_asked) {
+        card_page();
+    } else if (waiting && done > 0) {
+        show_post([name = std::string(p.name)] { ui_known(name.c_str()); });
+    }
+}
+
+/* All there are, one a tick or so: the game's end of the line is a pipe. */
+static void players(void)
+{
+    const profile_info_t *p;
+    for (size_t i = 0; (p = profiles_at(i)) != nullptr; i++) {
+        nfc_uid_t u = {};
+        uint8_t   skins[SKIN_MODES];
+        u.size = p->uid_size;
+        memcpy(u.uid_byte, p->uid, p->uid_size);
+        const bool with = skins_load(p->uid, p->uid_size, skins);
+        link_emit_player(uid_text(u, "").c_str(), p, with ? skins : nullptr);
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
 
 /* ---- the game's PC ------------------------------------------------------------ */
 
@@ -357,11 +430,22 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
         if (in) show_post([n = (int)in->n] { ui_green(n); });
         break;
 
+    case LINK_CMD_PLAYER:
+        if (in && in->player) {
+            struct Skins { uint8_t v[SKIN_MODES]; } k = {};
+            const bool with = in->skins != nullptr;
+            if (with) memcpy(k.v, in->skins, sizeof k.v);
+            work([p = *in->player, known = in->known, k, with] { player(p, known, k.v, with); });
+        }
+        break;
+    case LINK_CMD_PLAYERS: work(players); break;
+
     /* The card that named it is nobody's sign-in: its page goes. */
     case LINK_CMD_SIDE:
         if (in && in->side) {
             work([side = (int)in->side] {
                 set_side(side);
+                g_asked = false;
                 if (!g_in.empty()) signed_out();
                 show_post([side] { ui_signed_out(); ui_side(side); });
                 g_hold = false;
@@ -387,14 +471,28 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
 static void card(const nfc_uid_t &uid)
 {
     const profile_info_t *known = profiles_lookup(uid.uid_byte, uid.size);
-    const std::string     text  = uid_text(uid, ":"), kind = nfc_picc_type_str(uid.sak), name = known ? known->name : "";
 
-    ESP_LOGI(TAG, "card %s (%s) -> %s", text.c_str(), kind.c_str(), known ? known->name : "unknown");
+    ESP_LOGI(TAG, "card %s (%s) -> %s", uid_text(uid, ":").c_str(), nfc_picc_type_str(uid.sak), known ? known->name : "unknown");
     g_pending = uid;
     g_tries   = 0;
-    show_post([=] { ui_card(text.c_str(), kind.c_str(), name.c_str()); });
-    if (known) flash(0, 24, 48); else flash(48, 32, 0);
     link_emit_card(uid_text(uid, "").c_str(), known != nullptr);
+    if (known || !link_host_present()) {
+        card_page();
+        return;
+    }
+    /* New here, but perhaps not to the other reader: the game says. */
+    static esp_timer_handle_t late = [] {
+        esp_timer_handle_t      t    = nullptr;
+        esp_timer_create_args_t args = {};
+        args.callback = [](void *) { work([] { if (g_asked) card_page(); }); };
+        args.name     = "asked";
+        ESP_ERROR_CHECK(esp_timer_create(&args, &t));
+        return t;
+    }();
+    g_asked = true;
+    status("ONE MOMENT", true);
+    esp_timer_stop(late);
+    esp_timer_start_once(late, ASK_MS * 1000);
 }
 
 static void nfc_task(void *)

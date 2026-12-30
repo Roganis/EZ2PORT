@@ -17,6 +17,7 @@ void ez2_card_defaults(ez2_card *c)
 {
     memset(c, 0, sizeof *c);
     c->speed_cv2 = -1;
+    c->reader.plays = -1;
     ez2_search_clear(&c->search);
     ez2_covers_clamp(&c->covers);
 }
@@ -77,13 +78,23 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
     { "LiftSkin",        offsetof(ez2_card, covers.lift.design),  0, EZ2_COVER_DESIGNS - 1 },
     { "LiftAt",          offsetof(ez2_card, covers.lift.at),      EZ2_COVER_MIN, EZ2_COVER_MAX },
     { "SearchShown",     offsetof(ez2_card, search_on),    0, 1 },
-    { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 }
+    { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 },
+    { "ReaderPlays",     offsetof(ez2_card, reader.plays), 0, 1000000000 }
 };
 #define INTS ((int)(sizeof kInt / sizeof kInt[0]))
 
 static int *field(ez2_card *c, int i)
 {
     return (int *)((char *)c + kInt[i].at);
+}
+
+/* A PIN's hash as a reader says it, or nothing. */
+static void pin_copy(char out[EZ2_CARD_PIN + 1], const char *from)
+{
+    if (strlen(from) == EZ2_CARD_PIN && strspn(from, "0123456789abcdef") == EZ2_CARD_PIN)
+        memcpy(out, from, EZ2_CARD_PIN + 1);
+    else
+        out[0] = 0;
 }
 
 int ez2_card_load(const char *path, ez2_card *c)
@@ -111,6 +122,23 @@ int ez2_card_load(const char *path, ez2_card *c)
             val++;
         if (strcmp(key, "Name") == 0) {
             ez2_card_name(val, c->name);
+            continue;
+        }
+        if (strcmp(key, "ReaderName") == 0) {
+            snprintf(c->reader.name, sizeof c->reader.name, "%.23s", val);
+            continue;
+        }
+        if (strcmp(key, "ReaderPin") == 0) {
+            pin_copy(c->reader.pin, val);
+            continue;
+        }
+        if (strcmp(key, "ReaderOptions") == 0) {
+            for (i = 0; i < EZ2_CARD_OPTWORDS; i++, val = end) {
+                v = strtol(val, &end, 10);
+                if (end == val)
+                    break;
+                c->reader.opts[i] = v >= 0 && v <= 255 ? (int)v : 0;
+            }
             continue;
         }
         if (strcmp(key, "Search") == 0) {
@@ -176,6 +204,15 @@ int ez2_card_save(const char *path, const ez2_card *c)
 
         if (v >= kInt[i].lo && v <= kInt[i].hi)     /* else "its own" */
             fprintf(f, "%s = %d\n", kInt[i].key, v);
+    }
+    if (c->reader.plays >= 0) {
+        fprintf(f, "ReaderName = %s\n", c->reader.name);
+        if (c->reader.pin[0])
+            fprintf(f, "ReaderPin = %s\n", c->reader.pin);
+        fprintf(f, "ReaderOptions =");
+        for (i = 0; i < EZ2_CARD_OPTWORDS; i++)
+            fprintf(f, " %d", c->reader.opts[i]);
+        fprintf(f, "\n");
     }
     if (ez2_search_any(&c->search)) {
         char line[96];
@@ -284,6 +321,7 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
             : strcmp(ev, "signout") == 0 ? EZ2_CARD_SIGNOUT
             : strcmp(ev, "hello") == 0   ? EZ2_CARD_HELLO
             : strcmp(ev, "card") == 0    ? EZ2_CARD_TAP
+            : strcmp(ev, "player") == 0  ? EZ2_CARD_PLAYER
             : strcmp(ev, "cover") == 0   ? EZ2_CARD_COVER
             : strcmp(ev, "rank") == 0    ? EZ2_CARD_RANK
             : strcmp(ev, "search") == 0  ? EZ2_CARD_SEARCH
@@ -337,6 +375,16 @@ int ez2_card_event_parse(const char *line, ez2_card_event *e)
     }
     snprintf(e->uid, sizeof e->uid, "%s", ez2_json_str(j, "uid", ""));
     snprintf(e->name, sizeof e->name, "%s", ez2_json_str(j, "name", ""));
+    {
+        const double plays = ez2_json_num(j, "plays", -1.0);
+
+        e->plays = plays >= 0.0 && plays <= 1e9 ? (int)plays : -1;
+    }
+    o = ez2_json_get(j, "pin");
+    if (o && o->type == EZ2_JSON_STRING) {
+        pin_copy(e->pin, ez2_json_str(j, "pin", ""));
+        e->has_pin = e->pin[0] || !ez2_json_str(j, "pin", "")[0];
+    }
     o = ez2_json_get(j, "opts");
     if (o && o->type == EZ2_JSON_OBJECT) {
         e->opts.have = 1;
@@ -380,38 +428,98 @@ void ez2_card_name(const char *from, char out[EZ2_RANK_NAME + 1])
     out[k] = 0;
 }
 
-static size_t line_done(char *out, size_t n, int k)
+int ez2_card_learn(ez2_card *c, const ez2_card_event *e, int known)
 {
-    if (k > 0 && (size_t)k < n && k <= EZ2_CARD_LINE)
+    if (!e->has_pin || e->plays <= c->reader.plays)
+        return 0;
+    c->reader.plays = e->plays;
+    snprintf(c->reader.name, sizeof c->reader.name, "%.23s", e->name);
+    memcpy(c->reader.pin, e->pin, sizeof c->reader.pin);
+    if (!c->name[0])
+        ez2_card_name(e->name, c->name);
+    if (!known) {
+        ez2_card_take(c, &e->opts);
+        ez2_card_take_skins(c, &e->skins);
+        if (e->opts.have)
+            memcpy(c->reader.opts, e->opts.v, sizeof c->reader.opts);
+    }
+    return 1;
+}
+
+static size_t line_upto(char *out, size_t n, int k, int most)
+{
+    if (k > 0 && (size_t)k < n && k <= most)
         return (size_t)k;
     if (n)
         out[0] = 0;
     return 0;
 }
 
-size_t ez2_card_msg_options(char *out, size_t n, const ez2_card_opts *o)
+static size_t line_done(char *out, size_t n, int k)
 {
-    char t[1024];
-    int i, k = snprintf(t, sizeof t, "{\"cmd\":\"options\",\"opts\":{"), any = 0;
+    return line_upto(out, n, k, EZ2_CARD_LINE);
+}
+
+/* `"opts":{..}` */
+static void put_opts(char *t, size_t n, const ez2_card_opts *o)
+{
+    int i, k = snprintf(t, n, "\"opts\":{"), any = 0;
 
     for (i = 0; i < EZ2_CARDOPT_COUNT; i++)
         if (o->v[i])
-            k += snprintf(t + k, sizeof t - (size_t)k, "%s\"%s\":%d", any++ ? "," : "",
-                          kOpt[i], o->v[i]);
-    return line_done(out, n, snprintf(out, n, "%s}}\n", t));
+            k += snprintf(t + k, n - (size_t)k, "%s\"%s\":%d", any++ ? "," : "", kOpt[i], o->v[i]);
+    snprintf(t + k, n - (size_t)k, "}");
+}
+
+size_t ez2_card_msg_options(char *out, size_t n, const ez2_card_opts *o)
+{
+    char t[1024];
+
+    put_opts(t, sizeof t, o);
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"options\",%s}\n", t));
 }
 
 /* The first skin is left out: a mode not named has it. */
-size_t ez2_card_msg_skins(char *out, size_t n, const ez2_card *c)
+static void put_skins(char *t, size_t n, const ez2_card *c)
 {
-    char t[1024];
-    int i, k = snprintf(t, sizeof t, "{\"cmd\":\"skins\",\"skins\":{"), any = 0;
+    int i, k = snprintf(t, n, "\"skins\":{"), any = 0;
 
     for (i = 0; i < EZ2_MODE_COUNT; i++)
         if (skin_mode((ez2_mode)i) && c->style[i] > 0)
-            k += snprintf(t + k, sizeof t - (size_t)k, "%s\"%s\":%d", any++ ? "," : "",
+            k += snprintf(t + k, n - (size_t)k, "%s\"%s\":%d", any++ ? "," : "",
                           ez2_mode_name((ez2_mode)i), c->style[i] + 1);
-    return line_done(out, n, snprintf(out, n, "%s}}\n", t));
+    snprintf(t + k, n - (size_t)k, "}");
+}
+
+size_t ez2_card_msg_skins(char *out, size_t n, const ez2_card *c)
+{
+    char t[1024];
+
+    put_skins(t, sizeof t, c);
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"skins\",%s}\n", t));
+}
+
+size_t ez2_card_msg_player(char *out, size_t n, const char *uid, const ez2_card *c)
+{
+    char id[80], name[64], opts[1024], skins[1024];
+    ez2_card_opts o;
+
+    ez2_plugin_json_escape(id, sizeof id, uid);
+    if (!c || c->reader.plays < 0)
+        return line_done(out, n, snprintf(out, n, "{\"cmd\":\"player\",\"uid\":\"%s\"}\n", id));
+    memcpy(o.v, c->reader.opts, sizeof o.v);
+    ez2_card_give(c, &o);
+    put_opts(opts, sizeof opts, &o);
+    put_skins(skins, sizeof skins, c);
+    ez2_plugin_json_escape(name, sizeof name, c->reader.name);
+    return line_upto(out, n, snprintf(out, n, "{\"cmd\":\"player\",\"uid\":\"%s\",\"name\":\"%s\",\"pin\":\"%s\","
+                                              "\"plays\":%d,%s,%s}\n",
+                                      id, name, c->reader.pin, c->reader.plays, opts, skins), EZ2_CARD_LONG);
+}
+
+size_t ez2_card_msg_players(char *out, size_t n)
+{
+    return line_done(out, n, snprintf(out, n, "{\"cmd\":\"players\"}\n"));
 }
 
 size_t ez2_card_msg_text(char *out, size_t n, const char *cmd, const char *text)

@@ -19,6 +19,15 @@
  * on the wire maps one-for-one onto profile.ini.
  *
  * One JSON object per line, newline-terminated.
+ *
+ * The players are shared with the other reader, by way of the game: it answers a
+ * `card` with what it knows of it, asks for all there are here (`players`), and
+ * hears of each at the sign-in. `pin` is the hash, never the PIN:
+ *
+ *   host   -> reader  @CMD {"cmd":"player","uid":"048A2B…","name":"ALICE",
+ *                            "pin":"9f…","plays":12,"opts":{…},"skins":{…}}
+ *                     @CMD {"cmd":"player","uid":"048A2B…"}     nobody knows it
+ *   reader -> host    @NFC {"ev":"player", the same}
  */
 #pragma once
 
@@ -27,6 +36,7 @@
 
 #include "esp_err.h"
 #include "gameopts.h"
+#include "profiles.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -53,6 +63,8 @@ typedef enum {
     LINK_CMD_RANKROW,      /* one of those songs, as asked for */
     LINK_CMD_SEARCH,       /* the search page: how many songs it finds */
     LINK_CMD_SEARCHROW,    /* what one of its rows says */
+    LINK_CMD_PLAYER,       /* a player as the game has them, or a card nobody knows */
+    LINK_CMD_PLAYERS,      /* say all there are here */
     LINK_CMD_FAMILY,       /* which mode family, for the auto-assist labels */
 } link_cmd_t;
 
@@ -76,6 +88,8 @@ typedef struct {
     const char        *label;     /* SEARCHROW: the row's name; what it says is in `text` */
     int32_t            search[6]; /* SEARCH: songs (-1 = no mode is chosen), something is asked for;
                                      SEARCHROW, from the third: which, a range's two ends, its last place */
+    const profile_info_t *player; /* PLAYER, or NULL when the uid was not one; `skins` with it */
+    bool               known;     /* PLAYER: there is more to it than the uid */
     int32_t            n;         /* GREEN                                  */
     int32_t            side;      /* SIDE: 1 or 2, 0 when it was neither    */
     int32_t            score;
@@ -97,8 +111,9 @@ void link_emit_card(const char *uid_hex, bool known);
  * The option block travels with the sign-in so H2 has everything it needs
  * from one message, and again on sign-out so the host sees anything the
  * player changed on the reader mid-session. */
-void link_emit_signin(const char *uid_hex, const char *name, uint32_t plays,
-                      const game_opts_t *opts, const uint8_t *skins);
+void link_emit_signin(const char *uid_hex, const profile_info_t *p, const uint8_t *skins);
+/* One of those that are here, signed in or not. */
+void link_emit_player(const char *uid_hex, const profile_info_t *p, const uint8_t *skins);
 void link_emit_signout(const char *uid_hex, const game_opts_t *opts);
 void link_emit_options(const char *uid_hex, const game_opts_t *opts, const uint8_t *skins);
 /* No card needed: the reader's own player, and its keys while a song plays. */

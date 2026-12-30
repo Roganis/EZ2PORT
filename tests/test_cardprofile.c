@@ -218,6 +218,49 @@ static void test_lines(void)
     check(ez2_card_msg_result(line, sizeof line, big, 5, 1, 0) < sizeof line, "a long song name does no harm");
 }
 
+/* A player from one reader to the other, by way of the file. */
+static void test_shared(const char *path)
+{
+    static const char pin[] = "00112233445566778899aabbccddeeff";
+    char said[600], line[EZ2_CARD_LONG + 1];
+    ez2_card_event e;
+    ez2_card c, d;
+    int i;
+
+    check(ez2_card_msg_players(line, sizeof line) && strcmp(line, "{\"cmd\":\"players\"}\n") == 0, "a reader is asked for its players");
+    snprintf(said, sizeof said, "{\"ev\":\"player\",\"uid\":\"04A2\",\"name\":\"ALICE IN CHAINS\",\"pin\":\"%s\",\"plays\":3,"
+             "\"opts\":{\"NoteArrange\":2,\"NoteSkin\":5},\"skins\":{\"StreetMix\":4}}", pin);
+    check(ez2_card_event_parse(said, &e) && e.what == EZ2_CARD_PLAYER && e.has_pin && strcmp(e.pin, pin) == 0 && e.plays == 3, "a player is read");
+    ez2_card_defaults(&c);
+    check(ez2_card_msg_player(line, sizeof line, "04A2", &c) && strcmp(line, "{\"cmd\":\"player\",\"uid\":\"04A2\"}\n") == 0,
+          "nobody's card is said to be");
+    check(ez2_card_learn(&c, &e, 0) && strcmp(c.name, "ALICE IN") == 0 && c.note_skin == 5 && c.style[EZ2_MODE_STREET] == 3, "one that is new is taken whole");
+    check(!ez2_card_learn(&c, &e, 1), "...once");
+    remove(path);
+    check(ez2_card_save(path, &c) && ez2_card_load(path, &d) && d.reader.plays == 3 && strcmp(d.reader.pin, pin) == 0 &&
+          strcmp(d.reader.name, "ALICE IN CHAINS") == 0 && d.reader.opts[EZ2_CARDOPT_ORDER] == 2, "the file has it");
+    check(ez2_card_msg_player(line, sizeof line, "04A2", &d) &&
+          strcmp(line, "{\"cmd\":\"player\",\"uid\":\"04A2\",\"name\":\"ALICE IN CHAINS\",\"pin\":\"00112233445566778899aabbccddeeff\","
+                       "\"plays\":3,\"opts\":{\"NoteArrange\":2,\"NoteSkin\":5},\"skins\":{\"StreetMix\":4}}\n") == 0, "...and the other reader hears it");
+    e.plays = 7;
+    e.opts.v[EZ2_CARDOPT_NOTE_SKIN] = 1;
+    check(ez2_card_learn(&d, &e, 1) && d.reader.plays == 7 && d.note_skin == 5, "a file that was there keeps its options");
+    e.has_pin = 0;
+    e.plays = 9;
+    check(!ez2_card_learn(&d, &e, 1) && d.reader.plays == 7, "an older reader's sign-ins are not counted");
+    check(ez2_card_event_parse("{\"ev\":\"signin\",\"uid\":\"04A2\",\"plays\":3,\"pin\":\"12\"}", &e) && !e.has_pin, "half a PIN is none that is said");
+    check(ez2_card_event_parse("{\"ev\":\"signin\",\"uid\":\"04A2\",\"plays\":3,\"pin\":\"\"}", &e) && e.has_pin && !e.pin[0], "...and a card without one says so");
+    for (i = 0; i < EZ2_CARD_OPTWORDS; i++)
+        d.reader.opts[i] = 10;
+    for (i = 0; i < EZ2_MODE_COUNT; i++)
+        d.style[i] = 9;
+    d.note_skin = 11;
+    snprintf(d.reader.name, sizeof d.reader.name, "ABCDEFGHIJKLMNOPQRST");
+    d.reader.plays = 1000000;
+    check(ez2_card_msg_player(line, sizeof line, "0102030405060708090A", &d) > 0, "the longest there is fits");
+    remove(path);
+}
+
 int main(void)
 {
     char path[600];
@@ -227,6 +270,7 @@ int main(void)
     test_file(path);
     test_leaf();
     test_lines();
+    test_shared(path);
     printf("%s\n", failures ? "FAILED" : "all good");
     return failures != 0;
 }

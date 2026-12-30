@@ -42,6 +42,7 @@ void ui_frame(void);                                     /* a 60th of a second o
 
 void ui_status(const char *text, bool live);
 void ui_card(const char *uid, const char *kind, const char *name);   /* name "": unknown */
+void ui_known(const char *name);                         /* the card a page is up for has a profile after all, or another name */
 void ui_pin_bad(const char *text);
 void ui_pin_locked(void);                                /* too many tries: back to waiting */
 void ui_session(const char *name, int plays, const char *last);

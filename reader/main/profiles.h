@@ -64,6 +64,13 @@ typedef struct {
     uint32_t plays;
 } profile_v2_t;
 
+/* A player as another reader has them, by way of the game: 1 = something changed here,
+ * 0 = nothing did, or this one knows more of them (`plays`), -1 = it could not be kept.
+ * With no room left the one who played least goes: the game has them all. */
+int profiles_take(const profile_info_t *from);
+/* The i-th, NULL past the last. */
+const profile_info_t *profiles_at(size_t i);
+
 /* Loads the stored profiles into RAM. Call once, after nvs_flash_init. */
 esp_err_t profiles_init(void);
 
