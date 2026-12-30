@@ -132,6 +132,8 @@ def main():
     jobs = {
         "edit": lambda: run("edit", [("AA", hard + [dict(at=1, lo=9, hi=12), dict(at=2, step=1), dict(at=3, step=1), dict(at=4, step=1),
                                                     dict(clear=1)], "Recent.StreetMix = 1 delight\n")], wait + "press fx2 3\nwait 12\n"),
+        "open": lambda: run("open", [("AA", [dict(), dict()], "Recent.StreetMix = 1 delight\n")], wait),
+        "openfull": lambda: run("openfull", [("AA", [dict()], "Recent.StreetMix = 1 delight\n")], wait, "SongTabs = full\n"),
         "show": lambda: run("show", [("AA", hard + show, "Recent.StreetMix = 1 delight\n")], wait),
         "full": lambda: run("full", [("AA", hard + show, "")], wait + "press fx3 3\nwait 12\n", "SongTabs = full\n"),
         "chart": lambda: run("chart", [("AA", hard + show, "")], wait + "press p1k1 3\nwait 60\npress p1k1 3\nscreen play\nat 5\n"),
@@ -155,6 +157,9 @@ def main():
     check(said == {"LEVEL": "LV 15 AND UP", "BPM": "150 - 180", "FROM": "HOT", "TITLE": "A", "PLAYS": "NOT CLEARED"}, "...and says what it is", said)
     check([t[:3] for t in tabs[1:]] == [("AA", 1, "delight")] and tabs[0][0] == "HOT", "the song list is not moved by any of it", tabs)
 
+    for name, what in (("open", "SEARCH pressed goes to the player's tab, once"), ("openfull", "...and makes it, with the game's own tabs")):
+        tabs, (r,), out = got[name]
+        check([t[:3] for t in tabs[1:]] == [("AA", 1, "delight")] and tabs[0][0] == "HOT", what, (tabs, out[-800:]))
     tabs, (r,), out = got["show"]
     check(len(tabs) == 2 and tabs[0][0] == "HOT" and tabs[1][0] == "AA" and tabs[1][1] == r.count > 5 and tabs[1][3] < 15,
           "SHOW brings the player's tab, with as many songs as the reader said", (tabs, r.count, out[-800:]))

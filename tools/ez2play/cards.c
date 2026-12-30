@@ -60,6 +60,7 @@ typedef struct Side {
     int           look_new, look_out;   /* files that are newer; charts that are others */
     ez2_skill_rank rank;                /* the mode's being played */
     ez2_mode      rank_mode;
+    int           looks;                /* SEARCH was pressed: their tab is there, whatever the strip */
     ez2_search    shown;                /* the search the song list has: SHOW took it from the card's */
     int           brought, brought_from;        /* the last song is in it; what it was before, */
     int           brought_song;         /* and what the song is worth by itself */
@@ -81,6 +82,7 @@ static struct {
         float   *bpm;                   /* one an entry: an added song's table has none, and its chart is asked */
         int      next;                  /* the first not asked yet */
         int      show;                  /* a side + 1: SHOW was pressed, and the song list not told */
+        int      open;                  /* the same: SEARCH was */
         unsigned turn;                  /* one more when what is shown may be more songs than it was */
         double   said;
     } find;
@@ -594,7 +596,7 @@ static void find_open(const ez2_songdb *db, ez2_mode m)
     C.find.db   = db;
     C.find.mode = m;
     C.find.next = 0;
-    C.find.show = 0;
+    C.find.show = C.find.open = 0;
     for (k = 0; k < EZ2_PLAYERS; k++)
         if (C.side[k].in)
             find_say(&C.side[k]);
@@ -667,7 +669,8 @@ static void find_tempos(double ms)
     }
 }
 
-/* What the page asks for. Only SHOW moves the song list: the other player is at it too. */
+/* What the page asks for. The song list goes to their tab when the page is opened
+ * (the owner, 2026-12-30), and has the songs found once SHOW is pressed. */
 static void find_take(Side *s, const ez2_card_event *e)
 {
     ez2_search *q = &s->card.search, was = *q;
@@ -691,6 +694,11 @@ static void find_take(Side *s, const ez2_card_event *e)
         ezLogf("card: a search is shown (side %d)\n", C.find.show);
         return;
     }
+    if (e->at < 0 && !e->clear) {       /* the page was opened */
+        s->looks = 1;
+        if (C.find.db && !C.find.show)
+            C.find.open = (int)(s - C.side) + 1;
+    }
     if (e->at >= 0 && !e->clear) {
         find_row(s, e->at);
         find_say(s);
@@ -699,12 +707,13 @@ static void find_take(Side *s, const ez2_card_event *e)
     }
 }
 
-int cards_show(void)
+int cards_show(int *found)
 {
-    const int side = C.find.show - 1;
+    const int side = (C.find.show ? C.find.show : C.find.open) - 1;
     int p;
 
-    C.find.show = 0;
+    *found = C.find.show != 0;
+    C.find.show = C.find.open = 0;
     for (p = 0; side >= 0 && p < EZ2_PLAYERS; p++)
         if (player(p) == &C.side[side])
             return p;
@@ -716,7 +725,7 @@ int cards_searching(void)
     int p, any = 0;
 
     for (p = 0; p < EZ2_PLAYERS; p++)
-        any |= player(p) && player(p)->card.search_on;
+        any |= player(p) && (player(p)->card.search_on || player(p)->looks);
     return any;
 }
 
@@ -906,6 +915,7 @@ static void sign_in(Side *s, const ez2_card_event *e)
     cover_say(s);
     book_open(s, leaf);
     s->shown = s->card.search;
+    s->looks = 0;
     find_all(s);
     toast(text);
     chime();

@@ -994,9 +994,10 @@ unsigned cards_who(void);                /* another number when other people pla
  * indices into `db`'s entries, the last one first; how many, 0 without a card. */
 void cards_tab_name(int p, char *name, size_t n);
 /* THE SEARCH (ez2/songsearch.h), from the reader's page. Its songs are a player's tab
- * once SHOW is pressed: cards_show says whose, once, else -1. */
-int  cards_show(void);
-int  cards_searching(void);              /* somebody's are shown */
+ * once SHOW is pressed. cards_show says whose tab to go to, once, else -1: `found` 1 =
+ * for new songs, 0 = the page was only opened. */
+int  cards_show(int *found);
+int  cards_searching(void);              /* somebody's are shown, or they were at the page */
 unsigned cards_found_turn(void);         /* another number when what is shown may be more songs */
 unsigned cards_found_tiers(int p, const ez2_song_entry *e);     /* the charts it was found by, a bit a tier; 0 = any */
 int  cards_played(int p, const char *mode_name, const ez2_songdb *db, int *view, int max);

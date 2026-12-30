@@ -70,7 +70,7 @@ In `ez2port/settings.ini`, set `CardReader = auto`, or the port's name. On Linux
 1. Tap a card, choose CREATE PROFILE, then give it a name and a 4-digit PIN.
 2. Next time, tap it and enter the PIN.
 3. OPTIONS has the player's options. COVER, COMBO has the lane cover, the lift, and how much of the combo and the judgement is seen.
-4. SEARCH finds songs by level, BPM, group (HOT or the others, as the rank has them), first letter, and what you have cleared. SHOW puts them in your tab of the song list.
+4. SEARCH moves the song list to your own tab, and finds songs by level, BPM, group (HOT or the others, as the rank has them), first letter, and what you have cleared. SHOW puts them in that tab.
 5. While a song plays, the screen is four bars for those: slide a finger on one to change it, tap it to turn it off or on.
 
 For two players, use two readers: on each, open RECENT and tap PLAYER 1 or PLAYER 2. The [wiki](https://github.com/Roganis/EZ2PORT/wiki/Player-Cards) has the rest.

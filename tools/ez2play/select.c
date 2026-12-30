@@ -4370,11 +4370,13 @@ static int select_tabs_tick(SelectState *st, ez2_songdb *db, const ez2_songdb *f
 {
     char key[EZ2_SONGDB_KEY + 1] = "";
     const int more = st->tabs_turn != cards_found_turn() && st->tabs_who == cards_who();
-    int i, at = 0, show, was;
+    int i, at = 0, show, was, found;
 
     if (!st->tabs_own)
         return 0;
-    show = cards_show();
+    show = cards_show(&found);
+    if (show >= 0 && !found && st->cat == EZ2_TAB_PLAYER + show)
+        show = -1;                      /* they are there, on the song they chose */
     if (!played && show < 0 && !more && st->tabs_who == cards_who())
         return 0;
     was = st->cat;
