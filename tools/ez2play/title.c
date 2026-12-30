@@ -742,6 +742,7 @@ channel_skinned:
         }
         frame_pace();
     }
+    lights_off();
 
     if (prev) { ezSoundStop(prev); ezSoundFree(prev); }
     if (snd_move) ezSoundFree(snd_move);
@@ -1305,6 +1306,7 @@ title_skinned:
            chart's four seconds do not land on the test suite's wall clock. */
         frame_pace();
     }
+    lights_off();
     if (bgm) {
         ezSoundStop(bgm);
         ezSoundFree(bgm);
@@ -2511,6 +2513,7 @@ mode_skinned:
         }
         frame_pace();
     }
+    lights_off();
     if (bgm) {
         ezSoundStop(bgm);
         ezSoundFree(bgm);

@@ -1319,6 +1319,10 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardkept.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardkept_scratch)
   set_tests_properties(card_kept PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
+  # no lamp stays lit while the next screen loads
+  add_test(NAME lamps_dark
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lampsdark.py $<TARGET_FILE:ez2play>)
+  set_tests_properties(lamps_dark PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
   # the lane covers: one a player, from their reader, live, and in the green number
   add_test(NAME lane_cover
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lanecover.py

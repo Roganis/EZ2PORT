@@ -303,7 +303,10 @@ void lights_frame(int shape, const char *mode_name)
  * (src/directors.cpp and src/maingame.cpp, four sites each). Called on the way
  * into a screen as well as out of one, so a screen with no lamp shape of its
  * own - the result, the ranking, name entry - is dark rather than holding
- * whatever the last frame of the previous screen left lit. */
+ * whatever the last frame of the previous screen left lit. On the way out it is
+ * the first thing done: nothing writes a lamp while the next screen loads, and
+ * the keys held as the last one ended stayed lit for all of it (the cabinet,
+ * 2026-12-30). */
 void lights_off(void)
 {
     ez2_lights_screen(EZ2_LIGHTS_DARK);
@@ -451,6 +454,12 @@ void trace_screen(void)
         if (!t0)
             t0 = now;
         printf("screen: %s (t=%u ms)\n", g_screen, now - t0);
+        for (int c = 0, lit = 0; c <= EZ2_LAMP_CHANNELS; c++) {
+            if (c < EZ2_LAMP_CHANNELS)
+                lit += ez2_lamps_get(ez2_lights_model(), c) != 0;
+            else if (lit)
+                printf("lamps: %d left lit by the last screen\n", lit);
+        }
         fflush(stdout);
     }
     ez2_scenetrace_screen(g_screen);  /* the scene tracer (ez2/scenetrace.h) */

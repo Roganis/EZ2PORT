@@ -551,6 +551,7 @@ int run_test_menu(const char *root, const char *exe,
     ezp_attract(0);
     int rc = test_menu(root, exe, kc, frame_limit, shot);
 
+    lights_off();
     ezInputSolo(solo);
     ezInputSeat(seat);
     return rc;

@@ -4716,6 +4716,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                                 frame_limit, shot);
             ez2_bga_clip_free(outro);
             if (snd_outro) { ezSoundStop(snd_outro); ezSoundFree(snd_outro); }
+            lights_off();
             judge_code_free(&jcode);
             menu_scene_close(msc);
             ez2_bga_clip_free(bgclip);
@@ -4751,6 +4752,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                     break;
                 }
             if (!picked) {
+                    lights_off();
                     judge_code_free(&jcode);
                     menu_scene_close(msc);
                     ez2_bga_clip_free(bgclip);
@@ -4763,6 +4765,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
             }
         }
         if (frame_limit >= 0 && frames >= frame_limit) {
+            lights_off();
             judge_code_free(&jcode);
             menu_scene_close(msc);
             ez2_bga_clip_free(bgclip);
@@ -5776,6 +5779,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
         }
         frame_pace();
     }
+    lights_off();
     judge_code_free(&jcode);
     menu_scene_close(msc);
     ez2_bga_clip_free(bgclip);
