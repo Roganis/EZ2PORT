@@ -40,6 +40,7 @@ add_library(ez2core STATIC
   ez2/scr.c
   ez2/bm3.c
   ez2/chart.c
+  ez2/bpmline.c
   ez2/chartpair.c
   ez2/ssf.c
   ez2/ezi.c
@@ -875,7 +876,7 @@ if(SDL3_FOUND)
   # is the same code; ez2play is main() calling it.
   add_library(ez2session STATIC
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
-    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/demo.c tools/ez2play/result.c tools/ez2play/rankbar.c
+    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/demo.c tools/ez2play/result.c tools/ez2play/rankbar.c tools/ez2play/bpmbar.c
     tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
     tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
@@ -1058,6 +1059,7 @@ add_test(NAME crypt_golden
 
 ez2_core_test(test_abm abm_decode)
 ez2_core_test(test_chartpair chart_pair)
+ez2_core_test(test_bpmline bpm_line)
 ez2_core_test(test_dds dds_bc3)
 ez2_core_test(test_hidbridge hid_bridge)
 

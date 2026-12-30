@@ -71,7 +71,7 @@ static struct {
 } B;
 
 /* White letters, their edge in the alpha. */
-static EzTexture *lettering(const unsigned char *rgb, int w, int h, int *right)
+EzTexture *rankbar_lettering(const unsigned char *rgb, int w, int h, int *right)
 {
     unsigned char *rgba = (unsigned char *)malloc((size_t)w * (size_t)h * 4);
     EzTexture *t;
@@ -234,7 +234,7 @@ void rankbar_open(const struct ez2_screen_spec *spec, int duo)
             continue;
         memset(rgb, 0, (size_t)TW * LH * 3);
         if (ez2_ttf_render_box(face, w, rgb, TW, LH, UP, 15 * UP, (int)(B.win->cap * UP), 2, (int)B.win->widest * UP))
-            B.label[i] = lettering(rgb, TW, LH, &right);
+            B.label[i] = rankbar_lettering(rgb, TW, LH, &right);
         B.label_w[i] = right / UP + 1;
     }
     free(rgb);
@@ -256,7 +256,7 @@ void rankbar_close(void)
 }
 
 /* A colour for the additive blend, which knows no alpha. */
-static unsigned lit(unsigned rgb, float a)
+unsigned rankbar_lit(unsigned rgb, float a)
 {
     return 0xff000000u | (unsigned)((float)(rgb >> 16 & 255) * a) << 16 | (unsigned)((float)(rgb >> 8 & 255) * a) << 8 |
            (unsigned)((float)(rgb & 255) * a);
@@ -367,7 +367,7 @@ void rankbar_draw(int frames, int duo)
         B.tier[p] = tier;
         c = colour(tier, frames);
         window(B.mask, x, y, 9, 6, a << 24 | a << 16 | a << 8 | a);
-        window(B.art, x, y, 2, 2, lit(0xffffff, open));
+        window(B.art, x, y, 2, 2, rankbar_lit(0xffffff, open));
         ezBindTexture(0, 0);
         ezSetBlend(5, 6);
         ezDrawRect(l0, y + win->line - 1.0f, l1, y + win->line + 1.0f, a << 24 | 0x12384c);
@@ -386,10 +386,10 @@ void rankbar_draw(int frames, int duo)
                           (float)LABEL_H, a << 24 | win->ink);
             }
         ezSetBlend(2, 2);
-        number(song, 0, col[0], y + win->num, lit(0xffffff, open));
+        number(song, 0, col[0], y + win->num, rankbar_lit(0xffffff, open));
         number(now - was, 1, col[1], y + win->num,
-               lit(now > was ? 0x5dffa8 : 0x7d9bb0, ease((float)(frames - COUNT_AT + 10) / 14.0f)));
-        number(pts, 2, col[2], y + win->num, lit(c, open));
+               rankbar_lit(now > was ? 0x5dffa8 : 0x7d9bb0, ease((float)(frames - COUNT_AT + 10) / 14.0f)));
+        number(pts, 2, col[2], y + win->num, rankbar_lit(c, open));
         ezBindTexture(0, 0);
     }
     ezSetBlend(src, dst);

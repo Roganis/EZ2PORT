@@ -15,10 +15,13 @@
  *                no disk;
  *   the pairs    which difficulties of the cursor's song two players can play
  *                side by side (ez2/chartpair.h): every chart of it is read and
- *                compared, twenty milliseconds and more.
+ *                compared, twenty milliseconds and more;
+ *   the tempo    of the cursor's chart from its first note to its last
+ *                (ez2/bpmline.h).
  *
  * Off with warm.c's (a counted run, --fast): the select then loads as it did. */
 #include "ez2play.h"
+#include "../../ez2/bpmline.h"
 #include "../../ez2/chartpair.h"
 #include "../../ez2/thread.h"
 
@@ -36,12 +39,14 @@ typedef struct AheadJob {
     char          (*tier)[1024];        /* a song's charts, "" where it has none */
     ez2_mode        layout;
     unsigned char   fits[EZ2_SONGDB_STEPS][EZ2_SONGDB_STEPS];
+    char            chart[1024];        /* whose tempo */
+    ez2_bpmline     line;
 } AheadJob;
 
 static struct {
     int       on;
     ez2_mutex mu;
-    AheadJob *preview, *charts, *pairs; /* the last of each started */
+    AheadJob *preview, *charts, *pairs, *tempo; /* the last of each started */
 } g_ahead;
 
 static int ahead_flag(const int *flag)
@@ -102,6 +107,20 @@ static void ahead_match(AheadJob *j)
         }
 }
 
+static void ahead_line(AheadJob *j)
+{
+    int lanes[EZ2_MAX_LANES], n = ez2_mode_lanes(j->layout, lanes, EZ2_MAX_LANES);
+    size_t size = 0;
+    unsigned char *bytes = ez2_file_read_decrypted(j->chart, g_game_exe, EZ2_KEY_EZ, &size);
+    ez2_chart c;
+
+    if (bytes && !ahead_stopped(j) && ez2_chart_parse(bytes, size, &c) == EZ2_CHART_OK) {
+        ez2_bpmline_make(&c, lanes, n, &j->line);
+        ez2_chart_free(&c);
+    }
+    free(bytes);
+}
+
 static int ahead_run(void *arg)
 {
     AheadJob *j = (AheadJob *)arg;
@@ -127,6 +146,8 @@ static int ahead_run(void *arg)
     }
     if (j->tier)
         ahead_match(j);
+    if (j->chart[0] && !ahead_stopped(j))
+        ahead_line(j);
     ahead_set(&j->done);
     return 0;
 }
@@ -147,6 +168,7 @@ void ahead_stop(void)
     ahead_end(&g_ahead.preview);
     ahead_end(&g_ahead.charts);
     ahead_end(&g_ahead.pairs);
+    ahead_end(&g_ahead.tempo);
 }
 
 void ahead_on(int on)
@@ -155,6 +177,10 @@ void ahead_on(int on)
         if (g_ahead.pairs) {            /* one worked out without a thread */
             ahead_free(g_ahead.pairs);
             g_ahead.pairs = 0;
+        }
+        if (g_ahead.tempo) {
+            ahead_free(g_ahead.tempo);
+            g_ahead.tempo = 0;
         }
         g_ahead.on = ez2_mutex_init(&g_ahead.mu) == 0;
         if (g_ahead.on)
@@ -280,5 +306,43 @@ int ahead_pairs_take(unsigned char fits[EZ2_SONGDB_STEPS][EZ2_SONGDB_STEPS], int
     memcpy(fits, j->fits, sizeof j->fits);
     ahead_free(j);
     g_ahead.pairs = 0;
+    return 1;
+}
+
+/* One chart's tempo, as the pairs are asked for and taken. */
+void ahead_tempo(const char *path, ez2_mode mode)
+{
+    AheadJob *j = (AheadJob *)calloc(1, sizeof *j);
+
+    if (!j)
+        return;
+    snprintf(j->chart, sizeof j->chart, "%s", path);
+    j->layout = mode;
+    ez2_file_prime_keys(g_game_exe);
+    if (g_ahead.on) {
+        ahead_go(&g_ahead.tempo, j);
+        return;
+    }
+    if (g_ahead.tempo)
+        ahead_free(g_ahead.tempo);
+    ahead_line(j);
+    j->done = 1;
+    g_ahead.tempo = j;
+}
+
+int ahead_tempo_take(ez2_bpmline *out)
+{
+    AheadJob *j = g_ahead.tempo;
+
+    if (!j)
+        return -1;
+    if (g_ahead.on) {
+        if (!ahead_flag(&j->done))
+            return 0;
+        ez2_thread_join(&j->th);
+    }
+    *out = j->line;
+    ahead_free(j);
+    g_ahead.tempo = 0;
     return 1;
 }

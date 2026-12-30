@@ -921,6 +921,9 @@ void ahead_preview_drop(void);
 int  ahead_preview_take(EzSound **out);
 void ahead_charts(const char *root, const char *mode_name, const ez2_song_entry *const *e, int n);
 void ahead_pairs(const char tier[EZ2_SONGDB_STEPS][1024], ez2_mode layout);
+struct ez2_bpmline;
+void ahead_tempo(const char *path, ez2_mode mode);
+int  ahead_tempo_take(struct ez2_bpmline *out);
 int  ahead_pairs_take(unsigned char fits[EZ2_SONGDB_STEPS][EZ2_SONGDB_STEPS], int wait);
 int  ez2_faithful(void);      /* core.c: the deliberate departures switched off */
 void take_shot(const char *shot);
@@ -1131,6 +1134,12 @@ void rankbar_draw(int frames, int duo);
 int  rankbar_up(void);                  /* a new colour: its banner is due */
 void rankbar_draw_up(int n, int duo, int on);
 void rankbar_close(void);
+EzTexture *rankbar_lettering(const unsigned char *rgb, int w, int h, int *right);
+unsigned   rankbar_lit(unsigned rgb, float a);
+/* A chart's tempo in the song select (bpmbar.c): every frame, `path` "" for none;
+ * `show` 1 is all of it, 0 or less none. */
+void bpmbar_draw(const struct ez2_screen_spec *spec, const char *path, ez2_mode mode, float x, float y, float show);
+void bpmbar_close(void);
 EzTexture   *screen_texture_open(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback, const char *arg);
 /* The manifest hot reload (screens.c): the active spec, and the tick the
  * frame pacer gives it. */

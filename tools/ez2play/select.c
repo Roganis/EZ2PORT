@@ -625,6 +625,7 @@ void select_free(SelectState *st)
         if (st->rankpanel)   { ezTextureFree(st->rankpanel);   st->rankpanel = 0; }
         if (st->rankpanel_m) { ezTextureFree(st->rankpanel_m); st->rankpanel_m = 0; }
     }
+    bpmbar_close();
     st->bpm_tried = 0;
     st->lv_tried = 0;
     st->cat_tried = 0;
@@ -3575,6 +3576,24 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     seat_tags_draw(st, 401.0f, sw.on ? 336.0f : 398.0f, st->lv_curx2 + 401.0f, 46.0f);
                 }
                 wide_pop(&sw);
+                if (!ez2_faithful() && !(ez2_mode_from_name(mode_name) >= EZ2_MODE_5RADIO &&
+                                         ez2_mode_from_name(mode_name) <= EZ2_MODE_14RADIO)) {
+                    const float in = st->opt_slide > st->p2_opt_slide ? st->opt_slide : st->p2_opt_slide;
+                    const char *at = "";
+
+                    for (k = 0; k < st->chart_count && st->charts_for == st->cursor; k++)
+                        if (st->charts[k].tier == st->tier)
+                            at = st->charts[k].path;
+                    /* under the levels; a wide page has the credits there: beside them */
+                    if (sw.on)
+                        wide_push(&sw, EZ_ANCHOR_RIGHT);
+                    else
+                        wide_push_disc(&sw);
+                    bpmbar_draw(g_spec, at, ez2_mode_from_name(mode_name), sw.on ? 440.0f : 381.0f,
+                                two >= 0 && !sw.on ? 413.0f : 396.0f,
+                                1.0f - in / 200.0f);     /* an option layer would leave its foot */
+                    wide_pop(&sw);
+                }
             }
         }
 
