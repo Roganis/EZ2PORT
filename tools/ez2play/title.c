@@ -1140,11 +1140,10 @@ int run_title(const char *root, const char *exe, const char *shot,
         }
         else {
             int use_press = ez2_credit_enough(&g_credit) || !insert;
+            ez2_bga_clip *pr = use_press ? press : insert;
 
-            if (use_press)
-                press_start_draw(press, frames);
-            else if (ez2_bga_clip_frames(insert) > 0)
-                ez2_bga_clip_draw(insert, frames % ez2_bga_clip_period(insert));
+            if (pr && ez2_bga_clip_frames(pr) > 0)
+                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
             if (coin && coin_frame >= 0 && coin_frame < ez2_bga_clip_frames(coin)) {
                 ez2_bga_clip_draw(coin, coin_frame);
                 coin_frame++;

@@ -76,22 +76,17 @@ static int draw_song(void)
     return i;
 }
 
-/* The game's stands still, where its INSERT COIN and the mode select's own PRESS
- * START come and go: this one does too, at the pace of the latter (100 frames),
- * but never away. */
-void press_start_draw(ez2_bga_clip *c, int tick)
-{
-    if (c && ez2_bga_clip_frames(c) > 0)
-        ez2_bga_clip_draw_faded(c, tick % ez2_bga_clip_period(c), ez2_faithful() ? 1.0f
-                                : 0.65f + 0.35f * cosf((float)(tick % 100) * (6.2831853f / 100.0f)));
-}
-
+/* PRESS START comes and goes over a song, as the mode select's own does and at
+ * its pace (100 frames), but never away. On the title it stands still: that is
+ * the game's. */
 void demo_draw(int tick)
 {
-    if (ez2_credit_enough(&g_credit) || !D.coin)
-        press_start_draw(D.press, tick);
-    else if (ez2_bga_clip_frames(D.coin) > 0)
-        ez2_bga_clip_draw(D.coin, tick % ez2_bga_clip_period(D.coin));
+    const int press = ez2_credit_enough(&g_credit) || !D.coin;
+    ez2_bga_clip *c = press ? D.press : D.coin;
+
+    if (c && ez2_bga_clip_frames(c) > 0)
+        ez2_bga_clip_draw_faded(c, tick % ez2_bga_clip_period(c),
+                                press ? 0.65f + 0.35f * cosf((float)(tick % 100) * (6.2831853f / 100.0f)) : 1.0f);
 }
 
 static ez2_bga_clip *prompt(const char *root, const char *ref)
