@@ -992,16 +992,25 @@ static int cat_songs(const ez2_songdb *full, const char *mode_name, int cat, int
     return n;
 }
 
+static int word_room(const char *word)
+{
+    return ez2_tab_room(ez2_textspec_bank_width(word));
+}
+
 static void tabs_build(SelectState *st)
 {
-    int shown[EZ2_SONGDB_GROUPS] = { 0 }, i;
+    int shown[EZ2_TAB_CATS] = { 0 }, i;
+    char name[32];
     const float was = ez2_tabs_at(&st->tabs, st->cat);
 
     for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++)
         shown[i] = st->has_cat[i];
     for (i = 0; ez2_usersongs_root() && i < ez2_usercats_count(); i++)
-        shown[EZ2_SONGDB_CATEGORIES + i] = ez2_usercats_always(i) || st->has_user[i] ?
-                                           ez2_tab_room(ez2_usercats_label(i)) : 0;
+        shown[EZ2_SONGDB_CATEGORIES + i] = st->has_user[i] ? word_room(ez2_usercats_label(i)) : 0;
+    for (i = 0; i < 2; i++) {
+        cards_tab_name(i, name, sizeof name);
+        shown[EZ2_TAB_PLAYER + i] = word_room(name);
+    }
     ez2_tabs_build(&st->tabs, st->tabs_short, st->tabs_short || (st->tabs_own && cards_searching()) ? g_p2_join ? 2 : 1 : 0,
                    shown);
     st->tabs_who = cards_who();
@@ -1861,6 +1870,18 @@ void seed_page(const ez2_songdb *full, const char *mode_name, int cat, ez2_songd
     free(view);
 }
 
+/* The plate of an added tab: a bank's name, or a player's. */
+static void word_plate(SelectState *st, int g, const char *rel, const char *word)
+{
+    const int room = st->tabs.room[g];
+    const int w = ez2_tab_picture(room, &st->catart_mid[g]);
+
+    if (ez2_textspec_bank(rel, word, w, st->catart_mid[g], room))
+        st->catart[g] = screen_texture_load(g_spec, rel);
+    if (!st->catart[g])
+        st->catart[g] = label_texture(word, w, 16, st->catart_mid[g], 13, 11.0f, 1, 0xffffff, 1, room);
+}
+
 /* The category strip - drawGenreStrip @0x432200: the 47 banks on a
  * 4700-unit ring, each at x = pos*0.45 + 10, y = 58, natural size under
  * blend 2,2 - the current one in the select's own bright cyan, the rest in
@@ -1882,6 +1903,7 @@ static void cat_art_load(SelectState *st)
             snprintf(p, sizeof p,
                      SR("System\\SongSelect\\Sortimage\\category_%02d.bmp"), i + 1);
             st->catart[i] = screen_texture_load(g_spec, p);
+            st->catart_mid[i] = 62;
         }
         /* Each user bank's tab: its `Art` if the file names one and the tree
          * has it (the manifest's own plate goes through the same load, so it
@@ -1889,35 +1911,25 @@ static void cat_art_load(SelectState *st)
          * label rendered in the Sortimage style - measured off the shipped
          * ones: 128x16, a LIGHT geometric sans, centred on x=62, eleven-pixel
          * capitals sitting on row 13, white for the strip's tint (ttf.h's
-         * light face: Fira Sans Light). One wider than the widest shipped
-         * label ("1.5-2.0", 35 px) has more room on the strip, up to what
-         * the picture holds, and is condensed past that. */
+         * light face: Fira Sans Light). A long one has more room on the strip
+         * and a wider picture (selecttabs.h). */
         for (i = 0; i < ez2_usercats_count(); i++) {
             int g = EZ2_SONGDB_CATEGORIES + i;
             const char *art = ez2_usercats_art(i);
 
-            /* ONLY WHAT THE FILE NAMES, never a plate picked by POSITION:
-             * `category_48.bmp` is CUSTOM's, and falling back to
-             * `category_<index+1>` put that plate under whichever bank had
-             * moved into slot 47 - two tabs reading CUSTOM. The default file
-             * names category_48/49/50 on the three banks that have always
-             * used them, so nothing that had a plate loses it. */
             st->catart[g] = 0;
             if (!select_tab_there(st, g))
                 continue;
-            if (art && art[0]) {
+            if (art && art[0]) {        /* only what the file names */
                 snprintf(p, sizeof p,
                          "System\\SongSelect\\Sortimage\\%s", art);
                 st->catart[g] = screen_texture_load(g_spec, p);
+                st->catart_mid[g] = 62;
             }
             if (!st->catart[g]) {       /* at the window's scale, as the 47 are */
                 snprintf(p, sizeof p, "system/SongSelect/Sortimage/bank_%02d.abm", i + 1);
-                if (ez2_textspec_bank(p, ez2_usercats_label(i), st->tabs.room[g]))
-                    st->catart[g] = screen_texture_load(g_spec, p);
+                word_plate(st, g, p, ez2_usercats_label(i));
             }
-            if (!st->catart[g])
-                st->catart[g] = label_texture(ez2_usercats_label(i), 128, 16,
-                                              62, 13, 11.0f, 1, 0xffffff, 1, st->tabs.room[g]);
         }
     }
     for (i = 0; i < 2; i++) {               /* the players', in the room a name has */
@@ -1928,10 +1940,7 @@ static void cat_art_load(SelectState *st)
             continue;
         cards_tab_name(i, name, sizeof name);
         snprintf(p, sizeof p, "system/SongSelect/Sortimage/player_%d.abm", i + 1);
-        if (ez2_textspec_bank(p, name, EZ2_TAB_ROOM_PLAYER))
-            st->catart[g] = screen_texture_load(g_spec, p);
-        if (!st->catart[g])
-            st->catart[g] = label_texture(name, 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, EZ2_TAB_ROOM_PLAYER);
+        word_plate(st, g, p, name);
     }
 }
 
@@ -1953,7 +1962,7 @@ static void draw_cat_strip(SelectState *st)
         /* the short ring comes round again before the picture ends */
         for (; pos < 2500.0f && st->catart[g]; pos += ring)
             if (pos > -1500.0f)
-                draw_texture(st->catart[g], pos * 0.45f + 10.0f, 58.0f,
+                draw_texture(st->catart[g], pos * 0.45f + 72.0f - (float)st->catart_mid[g], 58.0f,
                              0.0f, 0.0f,
                              g == st->cat ? 0xff46e1ffu : 0xff1e4678u);
     }

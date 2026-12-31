@@ -833,7 +833,9 @@ int ez2_textspec_song(const char *key, const char *title, const char *under)
     return 1;
 }
 
-int ez2_textspec_bank(const char *rel, const char *words, int max_width)
+#define BANK_CAP 11.0f                  /* text/manifest.ini, category_01 to 47 */
+
+int ez2_textspec_bank(const char *rel, const char *words, int w, int x, int max_width)
 {
     char *lit;
     Entry *e;
@@ -855,15 +857,15 @@ int ez2_textspec_bank(const char *rel, const char *words, int max_width)
         return 0;
     }
     e->song = 1;
-    e->w = 128;
+    e->w = w;
     e->h = 16;
     e->nrun = 1;
     r = &e->run[0];
     memset(r, 0, sizeof *r);
     r->lit = lit;
-    r->x = 62;                          /* text/manifest.ini, category_01 to 48 */
+    r->x = x;
     r->baseline = 13;
-    r->cap = 11.0f;
+    r->cap = BANK_CAP;
     r->face = FACE_LIGHT;
     r->rgb = 0xffffff;
     r->align = 1;
@@ -1218,6 +1220,18 @@ static const char *run_face(const Run *r, const char *text, char *buf, size_t n)
         return buf;
     }
     return path;
+}
+
+float ez2_textspec_bank_width(const char *words)
+{
+    char buf[1100];
+    const char *font;
+    Run r;
+
+    memset(&r, 0, sizeof r);
+    r.face = FACE_LIGHT;
+    font = run_face(&r, words, buf, sizeof buf);
+    return font ? ez2_ttf_width(font, words, BANK_CAP) : 0.0f;
 }
 
 /* Can every run of `plate` be set in a face that has its script? The CJK

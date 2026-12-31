@@ -18,7 +18,6 @@ typedef struct {
     char name[EZ2_USERCAT_NAME];
     char label[EZ2_USERCAT_NAME];
     char art[64];
-    int  always;
 } Bank;
 
 static Bank g_bank[EZ2_USERCAT_MAX];
@@ -26,21 +25,18 @@ static int  g_count;
 static char g_root[2048];
 static char g_path[2048];
 
-/* THE DEFAULT FILE IS THE OLD HARD-CODED SET, WRITTEN OUT. Everything the
- * three compiled-in banks did is expressed here, so a tree that has never
- * seen this file behaves exactly as it did before it existed: CUSTOM always
- * present (a bmson folder has to have somewhere to land before it is
- * converted), DJM and BM3 only once they hold something. */
+/* The default file. Those written up to b2756 have `Show = always` under CUSTOM,
+ * which kept its tab with nothing in it, and pictures category_48 to 50 no game
+ * ever had: neither means anything now. */
 static const char kDefault[] =
     "; The port's own song-select banks, drawn after the game's 47.\n"
     "; One [section] per bank, IN THE ORDER THEY APPEAR on the strip.\n"
     ";\n"
     ";   Name = what the tab says      (default: the section name)\n"
-    ";   Show = always | nonempty      (default: nonempty - an empty bank\n"
-    ";                                  gets no tab)\n"
     ";   Art  = a System\\SongSelect\\Sortimage file to use instead of the\n"
     ";          rendered label\n"
     ";\n"
+    "; A bank with no songs gets no tab.\n"
     "; A folder of songs in the songs folder is a bank of its own name, and is\n"
     "; appended below by itself.\n"
     "; A song joins a bank by name: song.ini's [Song] Category = <section>.\n"
@@ -49,16 +45,12 @@ static const char kDefault[] =
     "\n"
     "[CUSTOM]\n"
     "Name = CUSTOM\n"
-    "Show = always\n"
-    "Art = category_48.bmp\n"
     "\n"
     "[DJM]\n"
     "Name = DJM\n"
-    "Art = category_49.bmp\n"
     "\n"
     "[BM3]\n"
-    "Name = BM3\n"
-    "Art = category_50.bmp\n";
+    "Name = BM3\n";
 
 static void add_bank(const char *name)
 {
@@ -102,8 +94,6 @@ static void parse(char *text)
                 snprintf(b->label, sizeof b->label, "%s", val);
             else if (ez2_ci_equal(key, "Art"))
                 snprintf(b->art, sizeof b->art, "%s", val);
-            else if (ez2_ci_equal(key, "Show"))
-                b->always = ez2_ci_equal(val, "always");
         }
         line = nl ? nl + 1 : 0;
     }
@@ -173,7 +163,6 @@ static int  ok(int i) { return i >= 0 && i < g_count; }
 const char *ez2_usercats_name(int i)  { return ok(i) ? g_bank[i].name  : ""; }
 const char *ez2_usercats_label(int i) { return ok(i) ? g_bank[i].label : ""; }
 const char *ez2_usercats_art(int i)   { return ok(i) ? g_bank[i].art   : ""; }
-int         ez2_usercats_always(int i){ return ok(i) ? g_bank[i].always : 0; }
 int         ez2_usercats_default(void){ return g_count > 0 ? 0 : -1; }
 
 /* `name` cut to what a bank holds, between two characters, not inside one:

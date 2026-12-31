@@ -392,6 +392,7 @@ typedef struct {
      * each a label rendered in the strip's style, since the game ships no
      * Sortimage past 47. `ncat` is the ring's size. */
     EzTexture      *catart[EZ2_TAB_CATS];
+    int             catart_mid[EZ2_TAB_CATS];   /* where its word's middle is */
     ez2_tabs        tabs;                   /* which there are (ez2/selecttabs.h); `cat` is one's group */
     int             tabs_short;             /* for the whole credit */
     int             tabs_own;               /* this mode has a strip, and players can have a tab in it */

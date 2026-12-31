@@ -300,38 +300,96 @@ void ez2_ttf_warm(const char *font_path)
         font_done(slot);
 }
 
+/* The scale that makes a capital `cap_px` tall. */
+static float cap_scale(const stbtt_fontinfo *font, float cap_px)
+{
+    int x0, y0, x1, y1;
+
+    if (!stbtt_GetCodepointBox(font, 'H', &x0, &y0, &x1, &y1) || y1 <= y0) {
+        int asc, desc, gap;
+        stbtt_GetFontVMetrics(font, &asc, &desc, &gap);
+        y0 = 0; y1 = (int)(asc * 0.72f);
+    }
+    return cap_px / (float)(y1 - y0);
+}
+
+static float text_width(const stbtt_fontinfo *font, const char *text, float scale)
+{
+    float width = 0.0f;
+    int prev = 0;
+    const char *s;
+
+    for (s = text; *s; ) {
+        int cp = utf8_next(&s), adv, lsb;
+        if (!cp) break;
+        stbtt_GetCodepointHMetrics(font, cp, &adv, &lsb);
+        if (prev)
+            width += stbtt_GetCodepointKernAdvance(font, prev, cp) * scale;
+        width += adv * scale;
+        prev = cp;
+    }
+    return width;
+}
+
 static int render_face(const unsigned char *data, int index, const char *text,
                        unsigned char *rgb, int w, int h,
                        int right_x, int baseline_y, float cap_px, int align,
                        int max_width);
+
+/* The slot of a face, as font_take; `file.ttc#2` is the third face of a
+ * collection - Noto Sans CJK keeps its Japanese, Korean, Simplified and
+ * Traditional forms as faces 0..4. */
+static int face_take(const char *font_path, int *index)
+{
+    char path[1024];
+    const char *hash = strrchr(font_path, '#');
+
+    *index = 0;
+    if (hash && hash[1] >= '0' && hash[1] <= '9' && (size_t)(hash - font_path) < sizeof path) {
+        memcpy(path, font_path, (size_t)(hash - font_path));
+        path[hash - font_path] = 0;
+        *index = atoi(hash + 1);
+        font_path = path;
+    }
+    return font_take(font_path);
+}
 
 int ez2_ttf_render_box(const char *font_path, const char *text,
                        unsigned char *rgb, int w, int h,
                        int right_x, int baseline_y, float cap_px, int align,
                        int max_width)
 {
-    char path_buf[1024];
-    int index = 0, slot, ok;
+    int index, slot, ok;
 
     if (!font_path || !text || !rgb || w <= 0 || h <= 0)
         return 0;
-    /* `file.ttc#2`: the third face of a collection - Noto Sans CJK keeps
-     * its Japanese, Korean, Simplified and Traditional forms as faces 0..4 */
-    {
-        const char *hash = strrchr(font_path, '#');
-        if (hash && hash[1] >= '0' && hash[1] <= '9' && (size_t)(hash - font_path) < sizeof path_buf) {
-            memcpy(path_buf, font_path, (size_t)(hash - font_path));
-            path_buf[hash - font_path] = 0;
-            index = atoi(hash + 1);
-            font_path = path_buf;
-        }
-    }
-    if ((slot = font_take(font_path)) < 0)
+    if ((slot = face_take(font_path, &index)) < 0)
         return 0;
     ok = render_face(g_fonts[slot].data, index, text, rgb, w, h, right_x,
                      baseline_y, cap_px, align, max_width);
     font_done(slot);
     return ok;
+}
+
+static int face_open(stbtt_fontinfo *font, const unsigned char *data, int index)
+{
+    if (index < 0 || index >= stbtt_GetNumberOfFonts(data))
+        index = 0;
+    return stbtt_InitFont(font, data, stbtt_GetFontOffsetForIndex(data, index));
+}
+
+float ez2_ttf_width(const char *font_path, const char *text, float cap_px)
+{
+    stbtt_fontinfo font;
+    int index, slot;
+    float w = 0.0f;
+
+    if (!font_path || !text || (slot = face_take(font_path, &index)) < 0)
+        return 0.0f;
+    if (face_open(&font, g_fonts[slot].data, index))
+        w = text_width(&font, text, cap_scale(&font, cap_px));
+    font_done(slot);
+    return w;
 }
 
 static int render_face(const unsigned char *data, int index, const char *text,
@@ -341,33 +399,16 @@ static int render_face(const unsigned char *data, int index, const char *text,
 {
     stbtt_fontinfo font;
     float scale, scale_x, width;
-    int x0, y0, x1, y1, prev = 0;
+    int prev = 0;
     const char *s;
     float pen;
 
-    if (index < 0 || index >= stbtt_GetNumberOfFonts(data))
-        index = 0;
-    if (!stbtt_InitFont(&font, data, stbtt_GetFontOffsetForIndex(data, index)))
+    if (!face_open(&font, data, index))
         return 0;
-    /* the scale that makes a capital `cap_px` tall */
-    if (!stbtt_GetCodepointBox(&font, 'H', &x0, &y0, &x1, &y1) || y1 <= y0) {
-        int asc, desc, gap;
-        stbtt_GetFontVMetrics(&font, &asc, &desc, &gap);
-        y0 = 0; y1 = (int)(asc * 0.72f);
-    }
-    scale = cap_px / (float)(y1 - y0);
+    scale = cap_scale(&font, cap_px);
 
     /* measure, and squeeze a long title into the plate */
-    width = 0.0f;
-    for (s = text; *s; ) {
-        int cp = utf8_next(&s), adv, lsb;
-        if (!cp) break;
-        stbtt_GetCodepointHMetrics(&font, cp, &adv, &lsb);
-        if (prev)
-            width += stbtt_GetCodepointKernAdvance(&font, prev, cp) * scale;
-        width += adv * scale;
-        prev = cp;
-    }
+    width = text_width(&font, text, scale);
     scale_x = scale;
     if (max_width > 0) {
         /* condense: the x scale alone shrinks, the capitals stay cap_px */

@@ -66,6 +66,10 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
                        int x, int baseline_y, float cap_px, int align,
                        int max_width);
 
+/* How wide `text` is with capitals `cap_px` tall, as ez2_ttf_render_at sets it;
+ * 0 when the face cannot be read. */
+float ez2_ttf_width(const char *font_path, const char *text, float cap_px);
+
 /* A font path may end in `#N` to pick face N of a collection (.ttc).
  *
  * Render `text` (UTF-8) white on black into a top-down RGB buffer of w x h:

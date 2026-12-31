@@ -71,10 +71,6 @@ int main(void)
     check(strcmp(ez2_usercats_name(0), "CUSTOM") == 0 &&
           strcmp(ez2_usercats_name(1), "DJM") == 0 &&
           strcmp(ez2_usercats_name(2), "BM3") == 0, "  ...CUSTOM, DJM, BM3");
-    check(ez2_usercats_always(0) && !ez2_usercats_always(1),
-          "  ...CUSTOM always, DJM only when it has songs");
-    check(strcmp(ez2_usercats_art(1), "category_49.bmp") == 0,
-          "  ...DJM keeps the Sortimage it always had");
     check(ez2_usercats_default() == 0, "  ...a song with no Category joins the first");
     check(strstr(slurp(ini), "[DJM]") != 0, "  ...and the file is on disk");
 
@@ -100,8 +96,7 @@ int main(void)
     ez2_usercats_load(root);
     check(ez2_usercats_count() == 3, "a rewritten file redefines the banks");
     check(strcmp(ez2_usercats_name(0), "DJM") == 0 &&
-          strcmp(ez2_usercats_label(0), "DJMAX") == 0 &&
-          ez2_usercats_always(0), "  ...order, label and Show all follow it");
+          strcmp(ez2_usercats_label(0), "DJMAX") == 0, "  ...order and label follow it, and an old Show is passed over");
     check(strcmp(ez2_usercats_label(1), "MINE") == 0 &&
           strcmp(ez2_usercats_art(1), "mine.bmp") == 0,
           "  ...a bank with no Name is labelled by its section");

@@ -271,12 +271,12 @@ int main(void)
     check(!ez2_textspec_song("other", "", 0) && !ez2_textspec_has("system/songname/other.abm"),
           "song: no title, no plate");
     /* an added bank's tab (ez2_textspec_bank) */
-    check(ez2_textspec_bank("system/x/bank_01.abm", "CONV", 35) == 1 &&
+    check(ez2_textspec_bank("system/x/bank_01.abm", "CONV", 128, 62, 35) == 1 &&
           strcmp(ez2_textspec_words("System\\X\\bank_01.bmp"), "CONV") == 0, "bank: a name becomes a plate");
     px = ez2_textspec_render("system/x/bank_01.abm", 4, &w, &h, &lw, &lh);
     check(px != 0 && lw == 128 && lh == 16 && w == 512, "bank: drawn at the window's scale");
     free(px);
-    check(ez2_textspec_bank("system/x/bank_01.abm", "MINE", 35) == 1 &&
+    check(ez2_textspec_bank("system/x/bank_01.abm", "MINE", 200, 100, 180) == 1 &&
           strcmp(ez2_textspec_words("system/x/bank_01.abm"), "MINE") == 0, "bank: a new name takes its place");
     ez2_textspec_unload();
     check(!ez2_textspec_song("mysong", "My Song", 0), "song: nothing without a manifest");

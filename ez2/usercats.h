@@ -16,9 +16,7 @@
  *
  *     [CUSTOM]
  *     Name = CUSTOM       ; the label drawn on the strip (default: the section)
- *     Show = always       ; always | nonempty (default) - whether an EMPTY
- *                         ; bank still gets a tab
- *     Art  = category_48.bmp   ; a Sortimage file to use instead of the label
+ *     Art  = mine.bmp          ; a Sortimage file to use instead of the label
  *
  * A song joins a bank by NAME - `song.ini`'s `[Song] Category = DJM` - which
  * is what the converters already write, so the file is optional: when it is
@@ -62,11 +60,6 @@ int ez2_usercats_count(void);
 const char *ez2_usercats_name(int i);
 const char *ez2_usercats_label(int i);
 const char *ez2_usercats_art(int i);
-
-/* 1 if bank `i` gets a tab even with no songs in this mode (`Show = always`).
- * CUSTOM is that by default: it is where a dropped-in bmson folder lands, so
- * it has to be reachable before anything is in it. */
-int ez2_usercats_always(int i);
 
 /* Bank index (0-based) for `name`, case-insensitively. Returns -1 when the
  * name is unknown AND could not be appended (no root, or the file is full).

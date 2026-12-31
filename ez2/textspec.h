@@ -82,10 +82,13 @@ int ez2_textspec_overlay(const char *path, int *refused);
  * the package's own picture is all there is then. Main thread. */
 int ez2_textspec_song(const char *key, const char *title, const char *under);
 
-/* A PORT'S OWN SONG BANK'S TAB (usercats.h): `rel` is made a 128x16 plate set
- * as the manifest sets the game's 47 (Sortimage), `words` whatever the bank is
- * called. The same rules as a song's title. Main thread. */
-int ez2_textspec_bank(const char *rel, const char *words, int max_width);
+/* A PORT'S OWN SONG BANK'S TAB (usercats.h): `rel` is made a plate set as the
+ * manifest sets the game's 47 (Sortimage), `w` x 16 with `words`, whatever the
+ * bank is called, centred on `x`. The same rules as a song's title. */
+int ez2_textspec_bank(const char *rel, const char *words, int w, int x, int max_width);
+/* How wide the words are so, on a plate of any width; 0 with no face. Both
+ * main thread. */
+float ez2_textspec_bank_width(const char *words);
 
 /* How many textures the manifest covers; 0 when unloaded. */
 int ez2_textspec_count(void);

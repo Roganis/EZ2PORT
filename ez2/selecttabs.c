@@ -21,16 +21,11 @@ const char *ez2_tab_word(int cat)
     return cat >= 0 && cat < EZ2_SONGDB_CATEGORIES ? k[cat] : "";
 }
 
-/* How wide a word may be, in the picture's pixels, 0.45 of the strip's units. */
-static int room(const ez2_tabs *t, int cat)
-{
-    return cat >= EZ2_TAB_PLAYER ? EZ2_TAB_ROOM_PLAYER : t->room[cat];
-}
-
-/* The game's 100 from one to the next, and what the two are wider than its words. */
+/* The game's 100 from one to the next, and what the two are wider than its
+ * words: 0.45 of a unit is one of the picture's pixels. */
 static float gap(const ez2_tabs *t, int a, int b)
 {
-    return 100.0f + (float)(room(t, a) + room(t, b) - 2 * EZ2_TAB_ROOM) / 2.0f / 0.45f;
+    return 100.0f + (float)(t->room[a] + t->room[b] - 2 * EZ2_TAB_ROOM) / 2.0f / 0.45f;
 }
 
 static void add(ez2_tabs *t, int cat)
@@ -39,23 +34,33 @@ static void add(ez2_tabs *t, int cat)
     t->cat[t->n++] = cat;
 }
 
-int ez2_tab_room(const char *label)
+int ez2_tab_room(float width)
 {
-    float w = 0.0f;
+    const int w = (int)(width + 0.999f);
 
-    for (; *label; label++)
-        if (((unsigned char)*label & 0xc0) != 0x80)             /* 11 for a Korean one */
-            w += (unsigned char)*label >= 0xe0 ? 11.0f : 5.6f;
-    return w <= EZ2_TAB_ROOM ? EZ2_TAB_ROOM : w >= EZ2_TAB_ROOM_MOST ? EZ2_TAB_ROOM_MOST : (int)w;
+    return w < EZ2_TAB_ROOM ? EZ2_TAB_ROOM : w > EZ2_TAB_ROOM_MOST ? EZ2_TAB_ROOM_MOST : w;
 }
 
-void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_SONGDB_GROUPS])
+int ez2_tab_picture(int room, int *mid)
+{
+    if (room <= 116) {                  /* the game's own */
+        *mid = 62;
+        return 128;
+    }
+    *mid = (room + 12) / 2;
+    return *mid * 2;
+}
+
+void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_TAB_CATS])
 {
     int g;
 
     memset(t, 0, sizeof *t);
-    for (g = 0; g < EZ2_SONGDB_GROUPS; g++)
-        t->room[g] = shown[g] > EZ2_TAB_ROOM ? shown[g] : EZ2_TAB_ROOM;
+    for (g = 0; g < EZ2_TAB_CATS; g++) {
+        const int least = g >= EZ2_TAB_PLAYER ? EZ2_TAB_ROOM_PLAYER : EZ2_TAB_ROOM;
+
+        t->room[g] = shown[g] > least ? shown[g] : least;
+    }
     for (g = 0; g < players && g < 2; g++)
         add(t, EZ2_TAB_PLAYER + g);
     for (g = 0; g < EZ2_SONGDB_GROUPS; g++)
@@ -79,7 +84,16 @@ float ez2_tabs_at(const ez2_tabs *t, int cat)
 {
     int i = ez2_tabs_find(t, cat);
 
-    return i < 0 ? 0.0f : t->at[i];
+    float at;
+
+    if (i < 0)
+        return 0.0f;
+    /* its middle comes to the screen's column 72: a long word would begin
+     * left of the screen, and stands further right */
+    at = t->at[i];
+    if (t->room[cat] > 2 * 62)
+        at -= (float)(t->room[cat] - 2 * 62) / 2.0f / 0.45f;
+    return at < 0.0f ? at + t->ring : at;
 }
 
 /* The banks RubyMix and 5KeyMix lack, which the pager m4445c0 @0x4445c0 hops over. */

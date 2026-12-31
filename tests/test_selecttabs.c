@@ -36,7 +36,7 @@ static int old_step(ez2_mode pm, int v, int dir, int ncat)
 int main(void)
 {
     static const ez2_mode modes[] = { EZ2_MODE_RUBY, EZ2_MODE_5KEY, EZ2_MODE_STREET };
-    int shown[EZ2_SONGDB_GROUPS] = { 0 }, i, k, same = 1, turns = 0, at;
+    int shown[EZ2_TAB_CATS] = { 0 }, i, k, same = 1, turns = 0, at;
     ez2_tabs t;
 
     shown[EZ2_SONGDB_CATEGORIES] = shown[EZ2_SONGDB_CATEGORIES + 1] = 1;
@@ -53,11 +53,16 @@ int main(void)
     {
         const int was = shown[EZ2_SONGDB_CATEGORIES];
 
-        check(ez2_tab_room("CUSTOM") == EZ2_TAB_ROOM && ez2_tab_room("BMS Starter Pack 2022") == EZ2_TAB_ROOM_MOST,
-              "a short label has the game's room, a long one what the picture holds");
+        check(ez2_tab_room(0.0f) == 35 && ez2_tab_room(57.3f) == 58 && ez2_tab_room(999.0f) == EZ2_TAB_ROOM_MOST,
+              "a word has the room it wants, the game's at the least");
+        check(ez2_tab_picture(58, &i) == 128 && i == 62 && ez2_tab_picture(157, &i) >= 157 + 8 && i >= 157 / 2 + 4,
+              "and a picture that holds it");
         shown[EZ2_SONGDB_CATEGORIES] = 80;
         ez2_tabs_build(&t, 0, 0, shown);
         check(t.at[EZ2_SONGDB_CATEGORIES] == 4750.0f && t.at[EZ2_SONGDB_CATEGORIES + 1] == 4900.0f, "and its neighbours give way");
+        shown[EZ2_SONGDB_CATEGORIES] = 214;
+        ez2_tabs_build(&t, 0, 0, shown);
+        check(ez2_tabs_at(&t, EZ2_SONGDB_CATEGORIES) == t.at[EZ2_SONGDB_CATEGORIES] - 100.0f, "a very long one stands further right");
         shown[EZ2_SONGDB_CATEGORIES] = was;
     }
     ez2_tabs_build(&t, 0, 1, shown);

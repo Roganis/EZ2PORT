@@ -1,6 +1,6 @@
 {
- "plates": 1009,
- "sha256": "357bd323bf6d42fcc0ca6085c41876003a0c439982ebd96c431bedc0375eb416",
+ "plates": 1008,
+ "sha256": "84f913b887257c9249ce41a7f6c92ba8da1a6dd00babd800f1c0ab74b9539acd",
  "samples": [
   {
    "section": "system/Common/freeplay.abm",
