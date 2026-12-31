@@ -49,6 +49,17 @@ int main(void)
                     (ez2_tabs_step(&t, modes[k], i, 1) == old_step(modes[k], i, 1, t.n) &&
                      ez2_tabs_step(&t, modes[k], i, -1) == old_step(modes[k], i, -1, t.n));
     check(same, "its pager is the original's, the banks RubyMix and 5KeyMix lack hopped over");
+    /* a long name moves its neighbours away */
+    {
+        const int was = shown[EZ2_SONGDB_CATEGORIES];
+
+        check(ez2_tab_room("CUSTOM") == EZ2_TAB_ROOM && ez2_tab_room("BMS Starter Pack 2022") == EZ2_TAB_ROOM_MOST,
+              "a short label has the game's room, a long one what the picture holds");
+        shown[EZ2_SONGDB_CATEGORIES] = 80;
+        ez2_tabs_build(&t, 0, 0, shown);
+        check(t.at[EZ2_SONGDB_CATEGORIES] == 4750.0f && t.at[EZ2_SONGDB_CATEGORIES + 1] == 4900.0f, "and its neighbours give way");
+        shown[EZ2_SONGDB_CATEGORIES] = was;
+    }
     ez2_tabs_build(&t, 0, 1, shown);
     check(t.n == 50 && t.cat[0] == EZ2_TAB_PLAYER && t.cat[1] == 0 && t.at[1] == 130.0f && t.ring == 130.0f + 4800.0f + 130.0f,
           "...and one before them, with what a player searched for");

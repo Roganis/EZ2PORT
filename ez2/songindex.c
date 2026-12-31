@@ -9,6 +9,7 @@
 #include "vfs.h"
 
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -33,8 +34,34 @@ static void file_free(ez2_songfile *f)
     }
 }
 
+static int is_pack(const ez2_songfile *f)
+{
+    const char *slash = strchr(f->folder, '/');
+
+    return slash && !slash[1];
+}
+
+const char *ez2_songfile_name(const ez2_songfile *f)
+{
+    const char *slash = strchr(f->folder, '/');
+
+    return slash && slash[1] ? slash + 1 : f->folder;
+}
+
+int ez2_songfile_pack(const ez2_songfile *f, char *out, size_t n)
+{
+    const char *slash = strchr(f->folder, '/');
+
+    if (!slash || !slash[1] || (size_t)(slash - f->folder) >= n)
+        return 0;
+    memcpy(out, f->folder, (size_t)(slash - f->folder));
+    out[slash - f->folder] = 0;
+    return 1;
+}
+
 typedef struct Scan {
     const char          *root;
+    const char          *pack;          /* "Pack/" while in one, else "" */
     const ez2_songtable *old;
     int                  verify, fresh, cap, failed;
     ez2_songparse        parse;
@@ -58,6 +85,29 @@ static int add(ez2_songtable *t, int *cap, ez2_songfile *f)
     return 1;
 }
 
+static const ez2_songfile *at_path(const ez2_songtable *t, const char *folder)
+{
+    int i = t ? ez2_keymap_get(&t->by_folder, folder) : -1;
+
+    return i < 0 ? 0 : t->file[i];
+}
+
+/* All are in: their names. "My Song" to convert and the "mysong" made of it
+ * may be one name to a look-up, which wants the one with a song.ini. */
+static int index_names(ez2_songtable *t)
+{
+    int i, bare;
+
+    if (!ez2_keymap_init(&t->by_name, t->n))
+        return 0;
+    for (bare = 0; bare < 2; bare++)
+        for (i = 0; i < t->n; i++)
+            if ((t->file[i]->ini_size < 0) == bare && !is_pack(t->file[i]) &&
+                ez2_keymap_put(&t->by_name, ez2_songfile_name(t->file[i]), i) < 0)
+                return 0;
+    return 1;
+}
+
 static int ini_stat(const char *dir, char *ini, size_t n, struct stat *st)
 {
     return ez2_vfs_child(dir, "song.ini", ini, n) && stat(ini, st) == 0;
@@ -70,7 +120,8 @@ static ez2_songfile *read_folder(Scan *s, const char *folder, long long dir_time
     char path[2048];
     struct stat st;
 
-    if (!f || !(f->folder = copy_n(folder, strlen(folder)))) {
+    /* room for the '/' of a pack */
+    if (!f || !(f->folder = copy_n(folder, strlen(folder) + 1))) {
         file_free(f);
         return 0;
     }
@@ -93,19 +144,31 @@ static ez2_songfile *read_folder(Scan *s, const char *folder, long long dir_time
             f->parsed = s->parse(f->text, f->text_n);
     } else {
         f->bmson = ez2_vfs_child_ext(dir, ".bmson", path, sizeof path);
+        if (!f->bmson && !s->pack[0])
+            strcat(f->folder, "/");
     }
     return f;
 }
 
-static int one_folder(const char *folder, long long dir_time, void *user)
+static int one_folder(const char *name, long long dir_time, void *user)
 {
     Scan *s = (Scan *)user;
-    ez2_songfile *f = (ez2_songfile *)ez2_songtable_find(s->old, folder);
-    char dir[2048], ini[2048];
-    int same = f && f->dir_time == dir_time && strcmp(f->folder, folder) == 0;
+    char folder[1024], dir[2048], ini[2048];
+    ez2_songfile *f;
+    size_t len;
+    int same;
 
-    if ((size_t)snprintf(dir, sizeof dir, "%s/%s", s->root, folder) >= sizeof dir)
+    if ((size_t)snprintf(folder, sizeof folder, "%s%s", s->pack, name) >= sizeof folder - 1 ||
+        (size_t)snprintf(dir, sizeof dir, "%s/%s", s->root, folder) >= sizeof dir)
         return 1;
+    len = strlen(folder);
+    f = (ez2_songfile *)at_path(s->old, folder);
+    if (!f && !s->pack[0]) {
+        strcpy(folder + len, "/");          /* a pack, last time */
+        f = (ez2_songfile *)at_path(s->old, folder);
+    }
+    same = f && f->dir_time == dir_time && strcmp(f->folder, folder) == 0;
+    folder[len] = 0;
     if (same && s->verify && f->ini_size >= 0) {
         struct stat st;
 
@@ -124,6 +187,38 @@ static int one_folder(const char *folder, long long dir_time, void *user)
     return 1;
 }
 
+static int by_name(const void *a, const void *b)
+{
+    return strcmp((*(ez2_songfile *const *)a)->folder, (*(ez2_songfile *const *)b)->folder);
+}
+
+/* The songs in every pack. */
+static void scan_packs(Scan *s)
+{
+    ez2_songfile **pack;
+    int i, n = 0;
+
+    pack = (ez2_songfile **)malloc((size_t)(s->t->n ? s->t->n : 1) * sizeof *pack);
+    if (!pack) {
+        s->failed = 1;
+        return;
+    }
+    for (i = 0; i < s->t->n; i++)
+        if (is_pack(s->t->file[i]))
+            pack[n++] = s->t->file[i];
+    qsort(pack, (size_t)n, sizeof *pack, by_name);
+    for (i = 0; i < n && !s->failed; i++) {
+        char dir[2048];
+
+        s->pack = pack[i]->folder;
+        if ((size_t)snprintf(dir, sizeof dir, "%s/%s", s->root, s->pack) < sizeof dir) {
+            dir[strlen(dir) - 1] = 0;       /* Windows wants no '/' at the end */
+            ez2_vfs_each_dir(dir, one_folder, s);
+        }
+    }
+    free(pack);
+}
+
 ez2_songtable *ez2_songtable_scan(const char *root, const ez2_songtable *old,
                                   int verify, ez2_songparse parse, int *fresh)
 {
@@ -131,6 +226,7 @@ ez2_songtable *ez2_songtable_scan(const char *root, const ez2_songtable *old,
 
     memset(&s, 0, sizeof s);
     s.root = root;
+    s.pack = "";
     s.old = old;
     s.verify = verify;
     s.parse = parse;
@@ -140,7 +236,9 @@ ez2_songtable *ez2_songtable_scan(const char *root, const ez2_songtable *old,
         return 0;
     }
     ez2_vfs_each_dir(root, one_folder, &s);
-    if (s.failed) {
+    if (!s.failed)
+        scan_packs(&s);
+    if (s.failed || !index_names(s.t)) {
         ez2_songtable_free(s.t);
         return 0;
     }
@@ -153,24 +251,41 @@ void ez2_songtable_free(ez2_songtable *t)
 {
     if (t) {
         ez2_keymap_free(&t->by_folder);
+        ez2_keymap_free(&t->by_name);
         free(t->file);
         free(t);
     }
 }
 
-const ez2_songfile *ez2_songtable_find(const ez2_songtable *t, const char *folder)
+void ez2_songtable_free_all(ez2_songtable *t)
 {
-    int i = t ? ez2_keymap_get(&t->by_folder, folder) : -1;
+    int i;
+
+    for (i = 0; t && i < t->n; i++)
+        file_free(t->file[i]);
+    ez2_songtable_free(t);
+}
+
+int ez2_songtable_has_pack(const ez2_songtable *t, const char *name)
+{
+    char folder[1024];
+
+    return (size_t)snprintf(folder, sizeof folder, "%s/", name) < sizeof folder && at_path(t, folder) != 0;
+}
+
+const ez2_songfile *ez2_songtable_find(const ez2_songtable *t, const char *name)
+{
+    int i = t ? ez2_keymap_get(&t->by_name, name) : -1;
 
     return i < 0 ? 0 : t->file[i];
 }
 
 /* ---- the file ------------------------------------------------------------- */
 
-/* "EZ2SONG1", then numbers of eight bytes, low byte first, and texts, each its
+/* "EZ2SONG2", then numbers of eight bytes, low byte first, and texts, each its
  * length and its bytes: the root; how many folders; for each its name, folder
  * time, song.ini time and size, bmson and text; last the sum of all before. */
-static const char kMagic[8] = { 'E', 'Z', '2', 'S', 'O', 'N', 'G', '1' };
+static const char kMagic[8] = { 'E', 'Z', '2', 'S', 'O', 'N', 'G', '2' };
 
 typedef struct Out { FILE *f; uint64_t sum; int bad; } Out;
 
@@ -325,6 +440,8 @@ ez2_songtable *ez2_songtable_load(const char *path, const char *root, ez2_songpa
         if (f->ini_size >= 0 && parse)
             f->parsed = parse(f->text, f->text_n);
     }
+    if (!index_names(t))
+        goto no;
     free(data);
     return t;
 no:

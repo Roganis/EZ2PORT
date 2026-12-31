@@ -115,6 +115,19 @@ int main(void)
     snprintf(p, sizeof p, "%s/Alpha/preview.ssf", songs); put_sine(p, -200.0, 3.0);
     snprintf(p, sizeof p, "%s/_common/x.ssf", songs);  put_sine(p, -3.0, 1.0);
 
+    /* and one in a pack */
+    snprintf(p, sizeof p, "%s/My Pack", songs);        EZ2_TEST_MKDIR(p);
+    snprintf(p, sizeof p, "%s/My Pack/inside", songs); EZ2_TEST_MKDIR(p);
+    snprintf(p, sizeof p, "%s/My Pack/inside/song.ini", songs);
+    put(p, "[Song]\nKey = inside\n[Assets]\nPreview = p.ssf\n");
+    snprintf(p, sizeof p, "%s/My Pack/inside/p.ssf", songs); put_sine(p, -9.0, 3.0);
+    ez2_loud_scan_init(&scan);
+    ez2_loud_scan_collect(&scan, game, songs, 0, "inside");
+    check(scan.n == 1 && (j = job(&scan, 1, "inside")) && strcmp(j->bank, "My Pack") == 0,
+          "a song in a pack is found, its bank the pack");
+    ez2_loud_scan_free(&scan);
+    remove(p);
+
     /* ---- collect ---- */
     ez2_loud_scan_init(&scan);
     check(ez2_loud_scan_collect(&scan, game, songs, 0, 0) == 4,

@@ -1000,7 +1000,8 @@ static void tabs_build(SelectState *st)
     for (i = 0; i < EZ2_SONGDB_CATEGORIES; i++)
         shown[i] = st->has_cat[i];
     for (i = 0; ez2_usersongs_root() && i < ez2_usercats_count(); i++)
-        shown[EZ2_SONGDB_CATEGORIES + i] = ez2_usercats_always(i) || st->has_user[i];
+        shown[EZ2_SONGDB_CATEGORIES + i] = ez2_usercats_always(i) || st->has_user[i] ?
+                                           ez2_tab_room(ez2_usercats_label(i)) : 0;
     ez2_tabs_build(&st->tabs, st->tabs_short, st->tabs_short || (st->tabs_own && cards_searching()) ? g_p2_join ? 2 : 1 : 0,
                    shown);
     st->tabs_who = cards_who();
@@ -1888,9 +1889,9 @@ static void cat_art_load(SelectState *st)
          * label rendered in the Sortimage style - measured off the shipped
          * ones: 128x16, a LIGHT geometric sans, centred on x=62, eleven-pixel
          * capitals sitting on row 13, white for the strip's tint (ttf.h's
-         * light face: Fira Sans Light), and no wider than the widest shipped
-         * label ("1.5-2.0", 35 px), condensed to fit as those are so it keeps
-         * its neighbours' room. */
+         * light face: Fira Sans Light). One wider than the widest shipped
+         * label ("1.5-2.0", 35 px) has more room on the strip, up to what
+         * the picture holds, and is condensed past that. */
         for (i = 0; i < ez2_usercats_count(); i++) {
             int g = EZ2_SONGDB_CATEGORIES + i;
             const char *art = ez2_usercats_art(i);
@@ -1911,12 +1912,12 @@ static void cat_art_load(SelectState *st)
             }
             if (!st->catart[g]) {       /* at the window's scale, as the 47 are */
                 snprintf(p, sizeof p, "system/SongSelect/Sortimage/bank_%02d.abm", i + 1);
-                if (ez2_textspec_bank(p, ez2_usercats_label(i), 35))
+                if (ez2_textspec_bank(p, ez2_usercats_label(i), st->tabs.room[g]))
                     st->catart[g] = screen_texture_load(g_spec, p);
             }
             if (!st->catart[g])
                 st->catart[g] = label_texture(ez2_usercats_label(i), 128, 16,
-                                              62, 13, 11.0f, 1, 0xffffff, 1, 35);
+                                              62, 13, 11.0f, 1, 0xffffff, 1, st->tabs.room[g]);
         }
     }
     for (i = 0; i < 2; i++) {               /* the players', in the room a name has */
@@ -1927,10 +1928,10 @@ static void cat_art_load(SelectState *st)
             continue;
         cards_tab_name(i, name, sizeof name);
         snprintf(p, sizeof p, "system/SongSelect/Sortimage/player_%d.abm", i + 1);
-        if (ez2_textspec_bank(p, name, 62))
+        if (ez2_textspec_bank(p, name, EZ2_TAB_ROOM_PLAYER))
             st->catart[g] = screen_texture_load(g_spec, p);
         if (!st->catart[g])
-            st->catart[g] = label_texture(name, 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, 62);
+            st->catart[g] = label_texture(name, 128, 16, 62, 13, 11.0f, 1, 0xffffff, 1, EZ2_TAB_ROOM_PLAYER);
     }
 }
 

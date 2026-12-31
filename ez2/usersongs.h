@@ -22,6 +22,10 @@
  * recognises by content. The keysound index may use every slot the record
  * width allows (ezi.h), not the original's 0x800.
  *
+ * A PACK is a folder of packages: `<root>/<Pack>/<key>/song.ini`. Its songs join
+ * the category of the pack's name, whatever their song.ini says, and it gets a
+ * tab and a section in categories.ini by itself (usercats.h).
+ *
  * This is a pure lookup module with one piece of process state: the root.
  * It is set once from the command line (or the config directory's `songs/`),
  * and every function returns 0 / does nothing while it is unset. */

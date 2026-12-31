@@ -9,6 +9,7 @@
 #include "chartmix.h"
 #include "file.h"
 #include "ssf.h"
+#include "songindex.h"
 #include "soundpack.h"
 #include "vfs.h"
 #include "util.h"
@@ -216,11 +217,18 @@ static void package_ini(const char *path, char *bank, size_t bank_n,
     fclose(f);
 }
 
+static int cmp_song(const void *a, const void *b)
+{
+    return strcmp(ez2_songfile_name(*(ez2_songfile *const *)a),
+                  ez2_songfile_name(*(ez2_songfile *const *)b));
+}
+
 int ez2_loud_scan_collect(ez2_loud_scan *s, const char *game_root,
                           const char *songs_root, const char *exe,
                           const char *only)
 {
     char *names = 0, *charts = 0, *users = 0;
+    ez2_songtable *t = 0;
     int nusers = 0, i, k, n;
     char dir[2048], path[2048], key[160];
 
@@ -230,21 +238,25 @@ int ez2_loud_scan_collect(ez2_loud_scan *s, const char *game_root,
     }
 
     /* the user packages first: they win over a shipped song of the same key */
-    if (songs_root && songs_root[0] && (n = subdirs(songs_root, &users)) > 0) {
+    if (songs_root && songs_root[0] && (t = ez2_songtable_scan(songs_root, 0, 0, 0, 0)) != 0 &&
+        t->n > 0 && (users = (char *)calloc((size_t)t->n, NAME_STRIDE)) != 0) {
+        n = t->n;
+        qsort(t->file, (size_t)n, sizeof *t->file, cmp_song);     /* not looked up in */
         for (i = 0; i < n; i++) {
             char *name = users + (size_t)i * NAME_STRIDE;
-            char bank[32], prev[512];
+            char bank[32], prev[512], pack[256];
             int nc;
 
-            snprintf(dir, sizeof dir, "%s/%s", songs_root, name);
-            if (!ez2_vfs_child(dir, "song.ini", path, sizeof path)) {
-                name[0] = 0;                /* not a package */
-                continue;
-            }
+            snprintf(dir, sizeof dir, "%s/%s", songs_root, t->file[i]->folder);
+            if (t->file[i]->ini_size < 0 || !ez2_vfs_child(dir, "song.ini", path, sizeof path))
+                continue;                   /* not a package */
+            snprintf(name, NAME_STRIDE, "%s", ez2_songfile_name(t->file[i]));
             lower(name);
             if (!wanted(only, name))
                 continue;
             package_ini(path, bank, sizeof bank, prev, sizeof prev);
+            if (ez2_songfile_pack(t->file[i], pack, sizeof pack))
+                snprintf(bank, sizeof bank, "%.31s", pack);
             if (!bank[0])
                 snprintf(bank, sizeof bank, "CUSTOM");
             nc = files_ext(dir, ".ez", &charts, 512);
@@ -316,6 +328,7 @@ int ez2_loud_scan_collect(ez2_loud_scan *s, const char *game_root,
     }
     free(names);
     free(users);
+    ez2_songtable_free_all(t);
     return s->n;
 }
 

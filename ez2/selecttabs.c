@@ -21,18 +21,32 @@ const char *ez2_tab_word(int cat)
     return cat >= 0 && cat < EZ2_SONGDB_CATEGORIES ? k[cat] : "";
 }
 
-/* A player's name is wider than the game's words: more room each side of it. */
-static float gap(int a, int b)
+/* How wide a word may be, in the picture's pixels, 0.45 of the strip's units. */
+static int room(const ez2_tabs *t, int cat)
 {
-    const int k = (a >= EZ2_TAB_PLAYER) + (b >= EZ2_TAB_PLAYER);
+    return cat >= EZ2_TAB_PLAYER ? EZ2_TAB_ROOM_PLAYER : t->room[cat];
+}
 
-    return k == 2 ? 160.0f : k ? 130.0f : 100.0f;
+/* The game's 100 from one to the next, and what the two are wider than its words. */
+static float gap(const ez2_tabs *t, int a, int b)
+{
+    return 100.0f + (float)(room(t, a) + room(t, b) - 2 * EZ2_TAB_ROOM) / 2.0f / 0.45f;
 }
 
 static void add(ez2_tabs *t, int cat)
 {
-    t->at[t->n] = t->n ? t->at[t->n - 1] + gap(t->cat[t->n - 1], cat) : 0.0f;
+    t->at[t->n] = t->n ? t->at[t->n - 1] + gap(t, t->cat[t->n - 1], cat) : 0.0f;
     t->cat[t->n++] = cat;
+}
+
+int ez2_tab_room(const char *label)
+{
+    float w = 0.0f;
+
+    for (; *label; label++)
+        if (((unsigned char)*label & 0xc0) != 0x80)             /* 11 for a Korean one */
+            w += (unsigned char)*label >= 0xe0 ? 11.0f : 5.6f;
+    return w <= EZ2_TAB_ROOM ? EZ2_TAB_ROOM : w >= EZ2_TAB_ROOM_MOST ? EZ2_TAB_ROOM_MOST : (int)w;
 }
 
 void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_SONGDB_GROUPS])
@@ -40,13 +54,15 @@ void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_
     int g;
 
     memset(t, 0, sizeof *t);
+    for (g = 0; g < EZ2_SONGDB_GROUPS; g++)
+        t->room[g] = shown[g] > EZ2_TAB_ROOM ? shown[g] : EZ2_TAB_ROOM;
     for (g = 0; g < players && g < 2; g++)
         add(t, EZ2_TAB_PLAYER + g);
     for (g = 0; g < EZ2_SONGDB_GROUPS; g++)
         if (g >= EZ2_SONGDB_CATEGORIES ? shown[g] : !is_short || (g < FIRST_LEVEL && shown[g]))
             add(t, g);
     if (t->n)
-        t->ring = t->at[t->n - 1] + gap(t->cat[t->n - 1], t->cat[0]);
+        t->ring = t->at[t->n - 1] + gap(t, t->cat[t->n - 1], t->cat[0]);
 }
 
 int ez2_tabs_find(const ez2_tabs *t, int cat)

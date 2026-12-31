@@ -5,6 +5,7 @@
  * Part of the EZ2DECOMP port. See ../LICENSE. */
 #include "../ez2/usersongs.h"
 #include "../ez2/textspec.h"
+#include "../ez2/usercats.h"
 #include "../ez2/songdb.h"
 #include "../ez2/file.h"
 #include "../ez2/keytable.h"
@@ -83,6 +84,93 @@ static int merged_level(const char *key, int *count)
     return level;
 }
 
+static int fake_import(const char *folder, const char *out_root, char *key, size_t n)
+{
+    (void)folder;
+    snprintf(key, n, "tomake");
+    song_put(out_root, key, "Made", 14);
+    return 1;
+}
+
+/* A folder of songs is a category. */
+static void test_packs(const char *tmp)
+{
+    char root[1024], index[1100], path[1400], pack[1200], out[2048];
+    const char *const names[] = { "Second_Pack", "[Label] First; pack", "delight",
+                                  "A_name_longer_than_a_category_can_hold" };
+    ez2_songdb db;
+    int i, round, n;
+
+    snprintf(root, sizeof root, "%s/ez2_songpacks_test", tmp);
+    snprintf(index, sizeof index, "%s/ez2_songpacks_test.cache", tmp);
+    EZ2_TEST_MKDIR(root);
+    remove(index);
+    snprintf(path, sizeof path, "%s/categories.ini", root);
+    remove(path);
+    for (i = 0; i < 4; i++) {
+        char key[16];
+
+        snprintf(pack, sizeof pack, "%s/%s", root, names[i]);
+        EZ2_TEST_MKDIR(pack);
+        snprintf(key, sizeof key, "inpack%d", i);
+        song_put(pack, key, "P", 5 + i);
+    }
+    snprintf(pack, sizeof pack, "%s/Second_Pack", root);
+    snprintf(path, sizeof path, "%s/later", pack);              /* from a run before */
+    snprintf(out, sizeof out, "%s/song.ini", path);
+    remove(out);
+    snprintf(out, sizeof out, "%s/tomake/song.ini", pack);
+    remove(out);
+    snprintf(out, sizeof out, "%s/To Make/a.bmson", pack);
+    remove(out);
+    song_put(root, "loose", "L", 3);
+    song_put(pack, "loose", "Another of the name", 19);
+    snprintf(path, sizeof path, "%s/inpack0/song.ini", pack);   /* what a converter may have said */
+    put(path, "[Song]\nKey = inpack0\nTitle = P\nCategory = DJM\n[Charts]\nStreetMix.NM = 5\n");
+
+    ez2_usersongs_set_index(0);
+    for (round = 0; round < 3; round++) {       /* new; from the index; the same again */
+        ez2_usersongs_set_root(root);
+        ez2_usersongs_set_index(index);
+        if (round == 1)
+            ez2_usersongs_scan();
+        memset(&db, 0, sizeof db);
+        n = ez2_usersongs_merge(&db, "StreetMix");
+        check(n == 5 && ez2_usercats_count() == 7, "four packs and a loose song: four categories more");
+        check(strcmp(ez2_usercats_name(3), "A_name_longer_than_a_category_c") == 0 &&
+              strcmp(ez2_usercats_label(4), "Second Pack") == 0 &&
+              strcmp(ez2_usercats_name(4), "Second_Pack") == 0 &&
+              strcmp(ez2_usercats_name(5), "[Label] First; pack") == 0 &&
+              strcmp(ez2_usercats_name(6), "delight") == 0,
+              "  ...by name, a long one cut, underscores shown as spaces");
+        check(db.groups[EZ2_SONGDB_CATEGORIES].count == 1 &&
+              db.groups[EZ2_SONGDB_CATEGORIES + 4].count == 1 &&
+              strcmp(db.groups[EZ2_SONGDB_CATEGORIES + 4].keys[0], "inpack0") == 0,
+              "  ...the folder says which, not song.ini");
+        ez2_songdb_free(&db);
+    }
+    check(merged_level("loose", 0) == 3, "of two songs of one name, the one outside a pack");
+    check(ez2_usersongs_dir("INPACK1", out, sizeof out) && strstr(out, "/[Label] First; pack/inpack1"),
+          "a song in a pack has its folder");
+    check(!ez2_usersongs_dir("delight", out, sizeof out), "a pack is not a song, whatever its name");
+
+    song_put(pack, "later", "New", 12);
+    ez2_usersongs_scan();
+    check(merged_level("later", 0) == 12, "a song put in a pack later is seen");
+
+    /* one to convert, in a pack */
+    snprintf(path, sizeof path, "%s/To Make", pack);
+    EZ2_TEST_MKDIR(path);
+    snprintf(path, sizeof path, "%s/To Make/a.bmson", pack);
+    put(path, "{}");
+    ez2_usersongs_set_importer(fake_import);
+    check(merged_level("tomake", 0) == 14 && ez2_usersongs_dir("tomake", out, sizeof out) &&
+          strstr(out, "/Second_Pack/tomake"), "one converted in a pack stays in it");
+    ez2_usersongs_set_importer(0);
+    ez2_usersongs_set_index(0);
+    ez2_usersongs_set_root(0);
+}
+
 /* The file that stands for every song.ini, and the scan on a thread. */
 static void test_index(const char *tmp)
 {
@@ -136,7 +224,7 @@ static void test_index(const char *tmp)
         ez2_usersongs_set_root(root);
         ez2_usersongs_scan();
         check(merged_level("song010", &n) == 11 && n == 700, "a damaged index is read past");
-        put(index, "EZ2SONG1");
+        put(index, "EZ2SONG2");
         ez2_usersongs_set_root(root);
         check(merged_level("song010", &n) == 11 && n == 700, "and a cut one");
     }
@@ -267,6 +355,7 @@ int main(void)
           "the package keeps its own ranking file");
 
     test_index(tmp ? tmp : "/tmp");
+    test_packs(tmp ? tmp : "/tmp");
     printf("%s\n", fails ? "FAILED" : "PASSED");
     return fails ? 1 : 0;
 }

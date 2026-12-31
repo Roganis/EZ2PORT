@@ -27,6 +27,9 @@
  * than dropped. So dropping in a library with `Category = TECHNIKA` gives it
  * a tab, and the file then says so and can be reordered or renamed.
  *
+ * A PACK, a folder of songs in the songs root, is a bank of its own name
+ * (usersongs.h): it is appended the same way.
+ *
  * A numeric `Category = 1..47` still selects one of the game's own banks, as
  * it always did.
  *
@@ -43,7 +46,7 @@ extern "C" {
 
 /* How many banks the port can add after the game's 47. The group array is
  * sized for this (songdb.h), so it is the hard limit on the file. */
-#define EZ2_USERCAT_MAX  16
+#define EZ2_USERCAT_MAX  48
 #define EZ2_USERCAT_NAME 32
 
 /* Read `<root>/categories.ini`, writing the default one if it is absent.
@@ -69,6 +72,10 @@ int ez2_usercats_always(int i);
  * name is unknown AND could not be appended (no root, or the file is full).
  * A NEW name is appended to the file so it becomes editable. */
 int ez2_usercats_find(const char *name);
+
+/* The same for a pack's folder. One not in the file is appended with a `Name`
+ * that has spaces for the folder's underscores. */
+int ez2_usercats_pack(const char *folder);
 
 /* The bank a song.ini with no `Category` joins - the first one, so the
  * shipped file puts it in CUSTOM. -1 when no bank is defined. */

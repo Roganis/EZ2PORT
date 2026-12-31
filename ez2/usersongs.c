@@ -201,12 +201,18 @@ static void *parse_song_ini(const char *text, size_t n)
  * categories.ini when it says none (the shipped file makes that CUSTOM; with
  * no file at all, group 47, where CUSTOM has always been - a default that is
  * one of the GAME'S banks would be wrong). */
-static int group_of(const SongIni *si)
+static int group_of(const SongIni *si, const ez2_songfile *f)
 {
     const char *val = si->category;
+    char pack[256];
     int b = ez2_usercats_default(), k;
     int home = EZ2_SONGDB_CATEGORIES + (b < 0 ? 0 : b) + 1;
 
+    /* in a pack, the folder says it: the songs show where they were put */
+    if (ez2_songfile_pack(f, pack, sizeof pack)) {
+        b = ez2_usercats_pack(pack);
+        return b >= 0 ? EZ2_SONGDB_CATEGORIES + b + 1 : home;
+    }
     if (!val[0])
         return home;
     for (k = 0; val[k] >= '0' && val[k] <= '9'; k++)
@@ -426,7 +432,7 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n)
 {
     const ez2_songfile *f;
     struct stat st;
-    int known, k = 0;
+    int known, is_pack, k = 0;
 
     if (!g_root[0] || key == 0 || key[0] == 0 || out == 0)
         return 0;
@@ -435,6 +441,7 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n)
     f = ez2_songtable_find(g_scan.now, key);
     if (f)
         k = snprintf(out, n, "%s/%s", g_root, f->folder);
+    is_pack = !f && ez2_songtable_has_pack(g_scan.now, key);
     ez2_mutex_unlock(&g_scan.mu);
     if (f)
         return k > 0 && (size_t)k < n;
@@ -444,9 +451,12 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n)
      * here first, and off Windows a miss walked the whole folder, thousands
      * of names, for each. The table says no; a folder made since the scan
      * still answers to its exact name. */
-    k = snprintf(out, n, "%s/%s", g_root, key);
-    if (k > 0 && (size_t)k < n && stat(out, &st) == 0)
+    k = snprintf(out, n, "%s/%s%s", g_root, key, is_pack ? "/song.ini" : "");
+    if (k > 0 && (size_t)k < n && stat(out, &st) == 0) {
+        if (is_pack)                     /* was one: a pack may be called as a song is */
+            out[k - 9] = 0;
         return 1;
+    }
     out[0] = 0;
     return 0;
 }
@@ -490,9 +500,9 @@ static int read_song_ini(const char *dir, SongIni *si)
 
 /* Has `folder` (a bmson source) already been converted into `<root>/<key>/`?
  * The importer derives the key the same way, so the check is a name test. */
-static int already_imported(const ez2_songtable *t, const char *folder)
+static int already_imported(const ez2_songtable *t, const ez2_songfile *f)
 {
-    const ez2_songfile *f;
+    const char *folder = ez2_songfile_name(f);
     char key[16];
     size_t i, w = 0;
 
@@ -520,23 +530,29 @@ static int convert_pending(int skip_done)
         return 0;
     for (i = 0; i < t->n; i++)
         count += t->file[i]->bmson &&
-                 !(skip_done && already_imported(t, t->file[i]->folder));
+                 !(skip_done && already_imported(t, t->file[i]));
     if (count == 0)
         return 0;
     for (i = 0; i < t->n; i++) {
         const char *folder = t->file[i]->folder;
-        char dir[2048], key[16], pkg[2048];
+        char dir[2048], key[16], pkg[2048], to[2048], pack[256];
 
-        if (!t->file[i]->bmson || (skip_done && already_imported(t, folder)) ||
+        if (!t->file[i]->bmson || (skip_done && already_imported(t, t->file[i])) ||
             (size_t)snprintf(dir, sizeof dir, "%s/%s", g_root, folder) >= sizeof dir)
             continue;
+        /* one in a pack stays in it */
+        if (!ez2_songfile_pack(t->file[i], pack, sizeof pack))
+            pack[0] = 0;
+        if ((size_t)snprintf(to, sizeof to, "%s%s%s", g_root, pack[0] ? "/" : "", pack) >= sizeof to)
+            continue;
+        folder = ez2_songfile_name(t->file[i]);
         if (g_progress)
             g_progress(folder, k, count, g_progress_user);
         k++;
         key[0] = 0;
-        if (g_importer(dir, g_root, key, sizeof key) <= 0)
+        if (g_importer(dir, to, key, sizeof key) <= 0)
             continue;
-        if (key[0] && ez2_vfs_child(g_root, key, pkg, sizeof pkg))
+        if (key[0] && ez2_vfs_child(to, key, pkg, sizeof pkg))
             done++;
     }
     scan_here();
@@ -644,7 +660,7 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
         if (!si)
             continue;
         title_text(si);
-        cat = group_of(si) - 1;              /* a new bank's name registers here */
+        cat = group_of(si, t->file[k]) - 1;              /* a new bank's name registers here */
         for (i = 0; i < si->nchart; i++)
             if (ez2_ci_equal(si->charts[i].mode, mode_name))
                 any = 1;

@@ -25,16 +25,24 @@ extern "C" {
 #define EZ2_TAB_PLAYER  EZ2_SONGDB_GROUPS           /* 1P's, and 2P's after it */
 #define EZ2_TAB_CATS    (EZ2_SONGDB_GROUPS + 2)
 
+#define EZ2_TAB_ROOM         35     /* the game's widest word */
+#define EZ2_TAB_ROOM_PLAYER  62
+#define EZ2_TAB_ROOM_MOST    116    /* what the 128 of the picture hold */
+
 typedef struct ez2_tabs {
     int   n;
     int   cat[EZ2_TAB_CATS];
     float at[EZ2_TAB_CATS];         /* its middle, in the strip's units */
     float ring;                     /* once round */
+    int   room[EZ2_SONGDB_GROUPS];  /* how wide each group's word may be */
 } ez2_tabs;
 
 /* `shown[g]`: whether group g gets one. In FULL it is asked only of the port's own
- * banks. `players`: how many tabs of theirs, 0..2. */
+ * banks, and may be the room its word wants (ez2_tab_room). `players`: how many tabs of theirs, 0..2. */
 void ez2_tabs_build(ez2_tabs *t, int is_short, int players, const int shown[EZ2_SONGDB_GROUPS]);
+
+/* The room a bank's label wants, EZ2_TAB_ROOM to EZ2_TAB_ROOM_MOST. */
+int ez2_tab_room(const char *label);
 
 /* What the plate of one of the game's 47 says (Sortimage\\category_01..47). */
 const char *ez2_tab_word(int cat);
