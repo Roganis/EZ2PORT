@@ -2600,9 +2600,10 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * landing notes plays on. update2 @0x4249e0 then ramps g_1b2e898 one a
      * tick and at 0x78 - 120 - fires the leave and clears the flag. */
     int dead_ramp = -1;               /* -1 until the gauge-over is raised */
-    /* EZ2CATCH's death stops the song: no backing, no keysounds, no more
-     * judging (the ramp's KEZPlayer teardown, see the ramp). */
-    int song_stopped = 0;
+    /* A death stops the song: no backing, no more judging, and its clock
+     * stands (the ramp's KEZPlayer teardown, see the ramp). */
+    int    song_stopped = 0;
+    double song_stop_ms = 0.0;
     /* Effector6thStyle::update2 @0x41e620 plays System\GaugeOver\GaugeOver
      * .wav on the ramp's FIRST tick (`g_1b2e898 == 1`), and in RubyMix
      * alone update @0x41d920 draws GaugeOver.str over the field while the
@@ -4718,7 +4719,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * and its sound goes with it; let go on time and it rings out.
              * Not EZ2Catch (no keys) nor ScratchMix (its own judge). */
             if (!ev[i].down && !auto_play && !catch_mode && !scratch_mode &&
-                lane < EZ2_MAX_LANES) {
+                !song_stopped && lane < EZ2_MAX_LANES) {
                 double rel = now;
                 unsigned int age = ezTimeMs() - ev[i].time_ms;
                 int cand[2] = { -1, -1 }, c, h = -1;
@@ -4882,11 +4883,19 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             for (fi = 0; fi < nfire; fi++) {
               int lane = fire[fi];
               {
-                int k = keysound_pick(lane, ks_press);
+                /* A STOPPED SONG'S KEYS STILL SOUND: handleEvent @0x430970
+                 * calls reseedLane whatever the judge says, and it picks by
+                 * the clock, which stands. Not ScratchMix's: its ramp turns
+                 * the master volume down and leaves it there (@0x45f350's
+                 * f754 -= 50), the others' is back within six ticks. */
+                int k = keysound_pick(lane, song_stopped ? song_stop_ms : ks_press);
 
-                if (k >= 0 && lane < EZ2_MAX_LANES)
+                if (k >= 0 && lane < EZ2_MAX_LANES && !(song_stopped && scratch_mode))
                     note_sound(&g_notes[k], ks_press);
             }
+            /* judgePress @0x426700: nothing while the player is not running */
+            if (song_stopped)
+                continue;
 
             /* The nearest unjudged note in this lane. */
             {
@@ -5467,7 +5476,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
         {
             long paid = sc.hold_paid;
             long paid2 = sc2.hold_paid;
-            ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
+            if (!song_stopped)          /* the holds pay by the song's clock */
+                ez2_score_hold_advance(&sc, ez2_tempo_tick_at_ms(&g_tempo,
                                                               now - LEAD_IN_MS,
                                                               chart.ticks_per_measure),
                                    &ini);
@@ -5681,22 +5691,29 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             ezSoundStop(snd_gaugeover);
             ezSoundPlay(snd_gaugeover, 0);
         }
-        /* EZ2CATCH'S RAMP STOPS THE SONG ON ITS FIRST TICK. update2
-         * @0x46e550 calls the notify's slot 11 and slot 10 on every ramp
-         * tick, and the notify is the KEZPlayer (catchload.cpp:184): slot 10
-         * is m410230, the teardown that stops both players and every entry,
-         * slot 11 the master volume. So the music and the keysounds stop
-         * with the sting, and nothing more is judged - Judge::tick needs the
-         * clock running. */
-        if (catch_mode && dead_ramp == 0 && dticks > 0 && !song_stopped) {
+        /* THE RAMP STOPS THE SONG ON ITS FIRST TICK, in every mode: update2
+         * (@0x4249e0 the keys', gfupdate2's ScratchMix, @0x46e550 EZ2Catch)
+         * calls the notify's slot 11 and slot 10 on every ramp tick, and the
+         * notify is the KEZPlayer (ez2djload.cpp, gfload.cpp, catchload.cpp):
+         * slot 10 is m410230, the teardown that stops both players and every
+         * entry, slot 11 the master volume. So the music and the keysounds
+         * stop with the sting, nothing more is judged (Judge asks whether
+         * the player runs), and the notes stand where they were: the panel
+         * draws them by the same clock (Panel::update @0x42d5c0). */
+        if (dead_ramp == 0 && dticks > 0 && !song_stopped) {
             int q;
 
+            if (trace_voices())
+                printf("voice: the stage failed at %.1f s, the song stops\n", now / 1000.0);
+            song_stop_ms = now;
             song_stopped = 1;
             for (q = 0; q < (int)(sizeof g_voice / sizeof g_voice[0]); q++)
                 if (g_voice[q])
                     ezSoundStop(g_voice[q]);
             for (q = 0; q < lane_count && q < EZ2_MAX_LANES; q++)
                 ez2_skin_set_long_held(skin_for_lane(q), track_for_lane(q), 0);
+            for (q = 0; q < EZ2_MAX_LANES; q++)
+                flare[q] = -1;
         }
         if (dead_ramp >= 0) {
             dead_ramp += dticks;
@@ -5722,7 +5739,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
          * among them (C4). A sound the last record itself started is cut
          * in the same step; a buffer an entry already let go of rings on.
          * The port let every voice ring through the fade. */
-        if (!walk_ended && now >= end_ms) {
+        if (!walk_ended && !song_stopped && now >= end_ms) {
             int vs[2 * EZ2_EZI_SLOTS], nv, q;
 
             walk_ended = 1;
@@ -5735,7 +5752,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                     g_voice[vs[q]])
                     ezSoundStop(g_voice[vs[q]]);
         }
-        if (now > end_ms) {
+        if (now > end_ms && !song_stopped) {    /* a failed one leaves by its ramp */
             /* m424830 @0x424830 -> ScrFader::m450420(2, 10): the frame
              * fades ten a tick from 0x100, 26 ticks, then the hand-over. */
             end_ramp += dticks;
@@ -5910,8 +5927,9 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * 1.6px at a time. Then the chart's own multiplier catches up to
              * it and the live rate eases a tenth of the way, which is what
              * chaseKeysScrollRate does per panel tick. */
-            now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, disp - LEAD_IN_MS,
-                                              g_tpm);
+            if (!song_stopped)
+                now_tick = ez2_tempo_tick_at_ms_f(&g_tempo, disp - LEAD_IN_MS,
+                                                  g_tpm);
             /* update2 @0x4249e0: output 4 on for two thirds of every beat
              * (`f34c` = the beat the sink's tempo query returns - 48 on a
              * shipped chart, the chart's own on a converted one). */
