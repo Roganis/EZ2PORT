@@ -1015,7 +1015,7 @@ int run_title(const char *root, const char *exe, const char *shot,
     snd_start = screen_sound_open(spec, root, 0, "start", "system\\title\\start.wav");
     /* The ctor starts Title.wav only with `AdvSound == 1` or coins in;
      * update2 re-issues the play every frame while `have != 0` (1.11). */
-    if (bgm && (g_adv_sound == 1 || g_credit.have != 0))
+    if (bgm && title_sings())
         ezSoundPlay(bgm, 1);
 
     if (g_title_probe)
@@ -1140,10 +1140,11 @@ int run_title(const char *root, const char *exe, const char *shot,
         }
         else {
             int use_press = ez2_credit_enough(&g_credit) || !insert;
-            ez2_bga_clip *pr = use_press ? press : insert;
 
-            if (pr && ez2_bga_clip_frames(pr) > 0)
-                ez2_bga_clip_draw(pr, frames % ez2_bga_clip_period(pr));
+            if (use_press)
+                press_start_draw(press, frames);
+            else if (ez2_bga_clip_frames(insert) > 0)
+                ez2_bga_clip_draw(insert, frames % ez2_bga_clip_period(insert));
             if (coin && coin_frame >= 0 && coin_frame < ez2_bga_clip_frames(coin)) {
                 ez2_bga_clip_draw(coin, coin_frame);
                 coin_frame++;

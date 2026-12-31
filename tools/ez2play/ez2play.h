@@ -852,6 +852,9 @@ int menu_channel(int ch, int both);
 extern ez2_credit g_credit;
 extern int g_game_version;
 extern int g_adv_sound;
+/* Whether the title has its song: ATTRACT SOUND, or a coin in - and free play
+ * counts as one (ez2_credit_seed_free_play), so there it always has. */
+int title_sings(void);
 extern const char *g_screen_want;
 extern const char *g_screen;
 extern const char *g_import_root;
@@ -1316,6 +1319,7 @@ extern int g_title_start;
 int  demo_wait_frames(void);
 int  run_demo(const char *root, const char *exe, int bga, const char *shot);
 void demo_draw(int tick);               /* PRESS START over it */
+void press_start_draw(ez2_bga_clip *c, int tick);   /* the title's too */
 int run_mode_select(const char *root, char *mode_out, size_t mode_n, const char *shot, int auto_go);
 /* A mode two seated players may play (the mode select's two-player graph). */
 int mode_seats_two(int m);

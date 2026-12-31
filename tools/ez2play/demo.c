@@ -76,12 +76,22 @@ static int draw_song(void)
     return i;
 }
 
+/* The game's stands still, where its INSERT COIN and the mode select's own PRESS
+ * START come and go: this one does too, at the pace of the latter (100 frames),
+ * but never away. */
+void press_start_draw(ez2_bga_clip *c, int tick)
+{
+    if (c && ez2_bga_clip_frames(c) > 0)
+        ez2_bga_clip_draw_faded(c, tick % ez2_bga_clip_period(c), ez2_faithful() ? 1.0f
+                                : 0.65f + 0.35f * cosf((float)(tick % 100) * (6.2831853f / 100.0f)));
+}
+
 void demo_draw(int tick)
 {
-    ez2_bga_clip *c = ez2_credit_enough(&g_credit) || !D.coin ? D.press : D.coin;
-
-    if (c && ez2_bga_clip_frames(c) > 0)
-        ez2_bga_clip_draw(c, tick % ez2_bga_clip_period(c));
+    if (ez2_credit_enough(&g_credit) || !D.coin)
+        press_start_draw(D.press, tick);
+    else if (ez2_bga_clip_frames(D.coin) > 0)
+        ez2_bga_clip_draw(D.coin, tick % ez2_bga_clip_period(D.coin));
 }
 
 static ez2_bga_clip *prompt(const char *root, const char *ref)
@@ -154,7 +164,7 @@ int run_demo(const char *root, const char *exe, int bga, const char *shot)
     reset_chart_state();
     g_screen = "demo";
     trace_screen();
-    ezLogf("demo: %s\n", D.db.entries[i].key);
+    ezLogf("demo: %s%s\n", D.db.entries[i].key, title_sings() ? "" : ", silent as the title is");
     if (play_chart(&o, &res) != 0)
         res.demo_out = DEMO_OVER;
     ezp_volume_apply();                 /* it went out softly */

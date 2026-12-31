@@ -1154,6 +1154,8 @@ static int layer_last_frame(const ez2_str_layer *la)
     return la->key_count > 0 ? la->keys[la->key_count - 1].framenum : -1;
 }
 
+static float g_fade = 1.0f;             /* ez2_bga_clip_draw_faded */
+
 static unsigned int colour_byte(float f)
 {
     /* (int)(double)f, the engine's own truncation, then held to a byte: the
@@ -1193,8 +1195,8 @@ static int blit_of(const LayerTex *lt, const ez2_str_key *d,
     dx += ox;
     dy += oy;
 
-    argb = (colour_byte(d->color[3]) << 24) | (colour_byte(d->color[0]) << 16) |
-           (colour_byte(d->color[1]) <<  8) |  colour_byte(d->color[2]);
+    argb = (colour_byte(d->color[3] * g_fade) << 24) | (colour_byte(d->color[0] * g_fade) << 16) |
+           (colour_byte(d->color[1] * g_fade) <<  8) |  colour_byte(d->color[2] * g_fade);
 
     a = (int)d->rotation;
     if (a < 0) {
@@ -2462,6 +2464,13 @@ EzTexture *ez2_bga_clip_swap_texture(ez2_bga_clip *c, int layer, int slot, EzTex
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame)
 {
     ez2_bga_clip_draw_at(c, frame, 0.0f, 0.0f);
+}
+
+void ez2_bga_clip_draw_faded(ez2_bga_clip *c, int frame, float much)
+{
+    g_fade = much;
+    ez2_bga_clip_draw(c, frame);
+    g_fade = 1.0f;
 }
 
 int ez2_bga_clip_reload_from(ez2_bga_clip *c, const char *str_path)

@@ -228,6 +228,11 @@ int g_game_version;
  * only while coins are in (TitleDirector ctor @0x44e9b0 / update2
  * @0x44f4d0). The shipped value is not known; 1 is the fallback. */
 int g_adv_sound = 1;
+
+int title_sings(void)
+{
+    return g_adv_sound == 1 || g_credit.have != 0;
+}
 void credit_plate_free(void);
 int run_test_menu(const char *root, const char *exe,
                          const ez2_keyconf *kc, int frame_limit,

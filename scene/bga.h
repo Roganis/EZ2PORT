@@ -182,6 +182,9 @@ struct EzTexture *ez2_bga_clip_swap_texture(ez2_bga_clip *c, int layer, int slot
 int  ez2_bga_clip_set_texture(ez2_bga_clip *c, int layer, int slot,
                               const char *image_path);
 void ez2_bga_clip_draw(ez2_bga_clip *c, int frame);
+/* The same with every row at `much` of its colour and alpha, 0..1: the words and
+ * their shade fade as one. */
+void ez2_bga_clip_draw_faded(ez2_bga_clip *c, int frame, float much);
 /* The same shifted by (dx, dy) - the engine charts carry a per-object origin
  * (f214/f218: the effector ctor @0x41dcc0 gives RubyMix's panel y=55 and the
  * 10K panels x=-239), and the layout inside the .str is authored against it. */

@@ -10,7 +10,8 @@ Part of the EZ2DECOMP port. See ../LICENSE.
   * a START of either side ends it and is the title's: the mode select is next;
   * TEST opens the test menu, and a card ends it for the title;
   * a reader hears of no song, and nothing is written in the game;
-  * AttractSong = off: the title alone.
+  * AttractSong = off: the title alone;
+  * it is heard when the title's song is: ATTRACT SOUND off mutes both, but not in free play.
 
 It needs the game (EZ2_ROOT and EZ2_EXE) and skips without it.
 """
@@ -29,14 +30,14 @@ def main():
         return 77
     shutil.rmtree(scratch, ignore_errors=True)
 
-    def run(name, seconds, script, last, limit, settings="", card_at=None):
+    def run(name, seconds, script, last, limit, settings="", card_at=None, coins=0):
         """The screens in order, until `last` of them came or the time is up."""
         d = os.path.join(scratch, name)
         os.makedirs(os.path.join(d, "ez2port"))
         a, b = pty.openpty()
         tty.setraw(b)
         with open(os.path.join(d, "ez2port", "settings.ini"), "w") as f:
-            f.write("[Port]\nCreditCoins = 0\nUpdateCheck = off\nCardReader = %s\n%s" % (os.ttyname(b), settings))
+            f.write("[Port]\nCreditCoins = %d\nUpdateCheck = off\nCardReader = %s\n%s" % (coins, os.ttyname(b), settings))
         with open(os.path.join(d, "run.osc"), "w") as f:
             f.write(script)
         env = dict(os.environ, XDG_CONFIG_HOME=d, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", EZ2_TRACE_SCREENS="1",
@@ -82,16 +83,21 @@ def main():
         "test": lambda: run("test", "1,30", press % "test", 4, 100),
         "card": lambda: run("card", "1,30", "", 4, 100, card_at="demo"),
         "off": lambda: run("off", "1,1", "", 3, 20, "AttractSong = off\n"),
+        "free": lambda: run("free", "1,1", "", 3, 100, "AttractSound = off\n"),
+        "coins": lambda: run("coins", "1,1", "", 3, 100, "AttractSound = off\n", coins=1),
     }
     with ThreadPoolExecutor(max_workers=3) as pool:
         got = dict(zip(jobs, pool.map(lambda n: jobs[n](), jobs)))
     want = {"loop": ["title", "demo", "title", "demo"], "start1": ["title", "demo", "title", "mode"],
             "start2": ["title", "demo", "title", "mode"], "test": ["title", "demo", "test"],
-            "card": ["title", "demo", "title"], "off": ["title"]}
+            "card": ["title", "demo", "title"], "off": ["title"],
+            "free": ["title", "demo"], "coins": ["title", "demo"]}
     for name, screens in want.items():
         check(got[name][0][1:] == screens, "%s: %s" % (name, " - ".join(screens)), (got[name][0], got[name][3][-500:]))
     songs = got["loop"][1]
     check(len(songs) == 2 and songs[0] != songs[1], "the second song is another", songs)
+    silent = [bool(re.search(r"^demo: .*silent", got[n][3], re.M)) for n in ("loop", "free", "coins")]
+    check(silent == [False, False, True], "it is heard when the title's song is", silent)
     check(not any(g[2] for g in got.values()), "a reader hears of no song", [g[2] for g in got.values()])
     if not FAILED:
         shutil.rmtree(scratch, ignore_errors=True)

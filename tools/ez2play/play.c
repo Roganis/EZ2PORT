@@ -4408,11 +4408,11 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                 res->demo_out = DEMO_LEFT;
                 running = 0;
             }
-            /* the last second and a half goes out softly, and the title's song
-             * switched off is this one's too */
+            /* the last second and a half goes out softly. As loud as the title's
+             * song, and silent when that is */
             {
                 double left = (end_ms - now) / 1500.0;
-                int v = g_adv_sound != 1 && !(g_credit.need && g_credit.have) ? 0
+                int v = !title_sings() ? 0
                       : counting || left >= 1.0 ? 100 : left <= 0.0 ? 0 : (int)(left * 100.0);
 
                 if (v != demo_volume) {
