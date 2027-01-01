@@ -114,6 +114,22 @@ static void say(const char *at, const char *mode, const char *song, double pos, 
         ezPluginSendTo(P.which - 1, line);
 }
 
+/* What a player set on their phone, `{"ev":"set","id":FILE,"n":N,"Key":V,...}`; and that it
+ * is kept, or it would be sent for ever. From the phones' own program and no other. */
+int phones_sets(int from, const char *line)
+{
+    return P.which && from == P.which - 1 && strncmp(line, "{\"ev\":\"set\"", 11) == 0;
+}
+
+void phones_kept(const char *id, int n)
+{
+    char line[96];
+
+    snprintf(line, sizeof line, "{\"ev\":\"kept\",\"id\":\"%s\",\"n\":%d}\n", id, n);
+    if (P.which)
+        ezPluginSendTo(P.which - 1, line);
+}
+
 /* A screen came up (trace_screen). The song's own, and its result, say more themselves. */
 void phones_screen(const char *screen)
 {

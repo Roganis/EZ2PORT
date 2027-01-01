@@ -925,6 +925,24 @@ static ez2_skin *skin_for_lane(int lane)
                                          : g_skin_p[0];
 }
 
+/* THE DEMO'S HANDS: how long the button of the note `j` stays down. A long note
+ * to its end, another for a tap one can see, and always up before the lane's
+ * next note, or two quick ones would be one light. */
+static double demo_release(int j)
+{
+    const PlayNote *p = &g_notes[j];
+    double off = p->hold_ticks ? p->tail_ms : p->time_ms + 120.0;
+    int k;
+
+    for (k = j + 1; k < g_note_count && g_notes[k].time_ms < off + 50.0; k++)
+        if (g_notes[k].lane == p->lane && g_notes[k].time_ms > p->time_ms) {
+            double gap = g_notes[k].time_ms - p->time_ms;
+
+            return p->time_ms + (gap > 100.0 ? gap - 50.0 : gap / 2.0);
+        }
+    return off;
+}
+
 static int track_for_lane(int lane)
 {
     if (lane < 0 || lane >= EZ2_MAX_LANES)
@@ -2460,6 +2478,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
      * panel does; the readout flashes for a moment. */
     int live_pct2 = -1;
     int demo_volume = 100;
+    double demo_up[EZ2_MAX_LANES] = { 0 };      /* when the demo lets go of each */
     const int demo_coins = g_credit.have;
     int rung_first = 0;
     struct { int set, pct, pct2, bass, treble, index, rung[2]; } before = { 0 };
@@ -5340,6 +5359,18 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * of the auto lanes, and they are handled above. */
             if (auto_play && p->lane < EZ2_MAX_LANES)
                 note_sound(p, now);
+            if (o->demo && p->lane < EZ2_MAX_LANES)
+                demo_up[p->lane] = demo_release(j);
+        }
+
+        /* THE DEMO PRESSES ITS BUTTONS: the key lights on the field and its lamp
+         * on the panel together, so who walks by sees which one plays which. */
+        for (i = 0; o->demo && gds_ok && i < lane_count && i < EZ2_MAX_LANES; i++) {
+            int slot = duo && i >= lane_p1, at = slot ? i - lane_p1 : i;
+
+            lane_down[i] = now < demo_up[i];
+            if (at < gds.slots[slot].count)
+                ez2_lights_auto(gds.slots[slot].lanes[at].key, lane_down[i]);
         }
 
         /* The flare goes out at the tail, held or not (the expiry scan). */

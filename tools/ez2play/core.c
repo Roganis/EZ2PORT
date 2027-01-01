@@ -298,6 +298,8 @@ void lights_frame(int shape, const char *mode_name)
     ez2_lights_mode(mi, menu_wide(mode_name));
     if (shape == EZ2_LIGHTS_TITLE && g_title_seats >= 0)
         ez2_lights_players(g_title_seats & 1, (g_title_seats >> 1) & 1);
+    else if (!strcmp(g_screen, "demo"))
+        ez2_lights_players(1, 1);       /* nobody's, and both sides play */
     else
         ez2_lights_players(g_seat ? g_p2_join : 1, g_seat ? 1 : g_p2_join);
     ez2_lights_credit(ez2_credit_enough(&g_credit));

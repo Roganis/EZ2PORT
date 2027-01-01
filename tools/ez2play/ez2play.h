@@ -1024,6 +1024,8 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
 int  cards_rank_brought(int p, int *song, int *was, int *now, int *max);
 struct ez2_skill_row;
 /* The card's rank with that song in it, and the play; 0 when it is in none. */
+/* The files' name of the player whose card has this credit's options, 0 for none. */
+int cards_plays(int p, char *id, size_t n);
 const struct ez2_skill_rank *cards_rank_of(int p, struct ez2_skill_row *play);
 /* The scores on a song that who is signed in looks at, each on the chart they have chosen;
  * 0 = nobody is. `of`: 1P's and 2P's. */
@@ -1079,6 +1081,10 @@ void phones_open(const char *root, const char *exe);
 void phones_screen(const char *screen);
 void phones_play(const char *mode, const char *song, double pos, const PhoneSide s[EZ2_PLAYERS], int duo);
 void phones_result(const PlayResult *r);
+int  phones_sets(int from, const char *line);
+void phones_kept(const char *id, int n);
+/* playlog.c - a result in its player's file, for the phone app */
+void playlog_result(const PlayResult *r, const char *song);
 void select_fx_lamps(ez2_mode mode, SelectState *st);
 void select_opts_load(SelectState *st, const char *root, const char *mode_name);
 void select_opts_slide(SelectState *st);

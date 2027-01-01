@@ -121,6 +121,7 @@ public final class Main extends Activity {
             String path = u.getPath(), q = u.getEncodedQuery(), game = place;
             if (!at(u) || path == null || !"GET".equals(r.getMethod())) return page(404, "text/plain", new byte[0]);
             if (Cabinet.passes(path)) {
+                if (path.equals("/api/set") && q != null) q = Cabinet.signed(Card.text(Store.id(Main.this)), q);
                 Cabinet.Answer a = game == null ? Cabinet.none() : Cabinet.get(game, u.getEncodedPath() + (q == null ? "" : "?" + q));
                 return page(a.status, a.type, a.body);
             }

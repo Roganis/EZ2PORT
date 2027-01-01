@@ -96,6 +96,7 @@ typedef struct ez2_card {
     char recent[EZ2_MODE_COUNT][EZ2_CARD_RECENT][EZ2_SONGDB_KEY + 1];      /* "" after the last */
     ez2_covers covers;              /* the lane cover and the lift, set on the reader alone */
     ez2_search search;              /* the reader's search page, as it was left */
+    int  from_phone;                /* set there since the last sign-in: what a reader says of its options is older */
     int  search_on;                 /* its songs are in the player's tab: what they played last is, else */
     int  stages;                    /* played, for the record */
     ez2_card_reader reader;         /* what a reader has to know of its player */
@@ -113,6 +114,14 @@ int  ez2_card_uid(const char *from, char out[EZ2_CARD_UID + 1]);
 int  ez2_card_also(const ez2_card *c, const char *uid);
 /* A song was played: it is the first of the mode's `recent`. */
 void ez2_card_played(ez2_card *c, ez2_mode m, const char *key);
+
+/* WHAT A PLAYER CAN SET FROM THEIR PHONE, by the names of the card's file, `PanelSkin.<mode>`
+ * among them (there 0 is the first skin). The `i`th one's name and where it stands, 0 past
+ * the last; a value below `lo` is one that was never set. Not in it: the note order and the
+ * auto assist, as above, and what only the game counts. */
+const char *ez2_card_setting(const ez2_card *c, int i, int *v, int *lo, int *hi);
+/* 0 = no such setting, or out of its range. */
+int  ez2_card_set(ez2_card *c, const char *key, int v);
 
 /* The file name for a card's number: not the number itself, so that a settings
  * folder does not list the cards. (Not a secret: a four-byte number can be

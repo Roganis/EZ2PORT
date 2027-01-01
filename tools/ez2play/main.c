@@ -2210,6 +2210,8 @@ tables_done:
                         if (have_db && !have_courses && !o.auto_play)
                             cards_rank_play(smode, exe, &db, page.entries[st.cursor].key,
                                             pick.path, pick2.path, &res);
+                        if (!o.auto_play && !res.quit)
+                            playlog_result(&res, page.entries && !have_courses ? page.entries[st.cursor].key : o.rank_key);
                     }
                     screen_overlay_end();
                     if (!out.quit &&

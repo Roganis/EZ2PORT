@@ -34,6 +34,7 @@
 
 #include "../../ez2/cardprofile.h"
 #include "../../ez2/cfgdir.h"
+#include "../../ez2/json.h"
 #include "../../ez2/keymap.h"
 #include "../../ez2/savefile.h"
 #include "../../ez2/skill.h"
@@ -55,6 +56,12 @@ typedef struct Side {
     char          uid[64], path[2048];
     ez2_card      card;
     ez2_card_opts opts;                 /* as the reader has them */
+    int           again;                /* changed since this stage's select: for the next, and the
+                                         * stage is the card's all the same */
+    struct { char key[40]; int v; } set[48];    /* ...on the phone, */
+    int           sets;
+    ez2_card_opts set_opts;             /* ...on the reader, */
+    ez2_card_skins set_skins;           /* which are not to be undone by what the stage was played with */
     EzTexture    *seat;                 /* the name in the seat plate's place */
     char          seat_name[EZ2_RANK_NAME + 1];
     int           seat_cv2;
@@ -86,6 +93,7 @@ typedef struct Side {
 } Side;
 
 #define WAITING 16
+#define PHONE_LINE 1400                 /* every setting there is, and room */
 
 static struct {
     int         on;                     /* a reader, or the key that stands for one */
@@ -126,7 +134,7 @@ static struct {
     double      play_at;                /* the last look, and the last word */
     double      said_at;
     int         nwait;                  /* lines that came in a song */
-    struct { int from; char line[1024]; } wait[WAITING];
+    struct { int from; char line[PHONE_LINE]; } wait[WAITING];
     int         setup;                  /* the test menu's page has the readers */
     int         tapped;                 /* a program + 1 */
     struct {
@@ -1565,11 +1573,88 @@ static void player_learn(const ez2_card_event *e)
         fprintf(stderr, "card: a player could not be saved (%s)\n", path);
 }
 
+/* The card has other options than this credit does: from the next select on. */
+static void apply_again(Side *s)
+{
+    s->again     = s->done;
+    s->opts_done = 0;
+}
+
+/* Settings from a phone. Signed in, they are the card's as if its reader had said them,
+ * and the reader hears of them; else the file's, and `from_phone` has them stand against
+ * what a reader still remembers. */
+static void phone_take(const char *line)
+{
+    const char *err = 0, *id;
+    ez2_json *j = ez2_json_parse(line, strlen(line), &err);
+    const ez2_json *i;
+    char sub[64], path[2048], is[EZ2_CARD_ID + 1], out[EZ2_CARD_LINE + 1];
+    ez2_card c;
+    Side *s = 0;
+    int k, n = 0;
+
+    id = j ? ez2_json_str(j, "id", "") : "";
+    if (strlen(id) != EZ2_CARD_ID || strspn(id, "0123456789abcdef") != EZ2_CARD_ID) {
+        ez2_json_free(j);
+        return;
+    }
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        id_of(&C.side[k], is);
+        if (C.side[k].in && strcmp(is, id) == 0)
+            s = &C.side[k];
+    }
+    snprintf(sub, sizeof sub, "cards/%s.ini", id);
+    if (s)
+        c = s->card;
+    else if (!ez2_cfgfile(sub, path, sizeof path) || !ez2_card_load(path, &c)) {
+        ez2_json_free(j);
+        return;
+    }
+    for (i = j->first; i; i = i->next) {
+        const int v = i->key ? (int)ez2_json_num(j, i->key, -1) : -1;
+
+        if (!i->key || !ez2_card_set(&c, i->key, v))
+            continue;
+        n++;
+        for (k = 0; s && k < s->sets && strcmp(s->set[k].key, i->key) != 0; k++)
+            ;
+        if (s && k < (int)(sizeof s->set / sizeof s->set[0])) {
+            snprintf(s->set[k].key, sizeof s->set[k].key, "%s", i->key);
+            s->set[k].v = v;
+            s->sets += k == s->sets;
+        }
+    }
+    ez2_covers_clamp(&c.covers);
+    if (n && s) {
+        s->card      = c;
+        s->cover     = c.covers;
+        s->cover_new = 0;
+        ez2_card_give(&s->card, &s->opts);
+        player_keep(s);
+        apply_again(s);
+        send(s, ez2_card_msg_options(out, sizeof out, &s->opts), out);
+        send(s, ez2_card_msg_skins(out, sizeof out, &s->card), out);
+        cover_say(s);
+    } else if (n) {
+        ez2_card_opts o;
+
+        memcpy(o.v, c.reader.opts, sizeof o.v);
+        ez2_card_give(&c, &o);
+        memcpy(c.reader.opts, o.v, sizeof o.v);
+        c.from_phone = 1;
+        if (!ez2_card_save(path, &c))
+            fprintf(stderr, "card: the settings could not be saved (%s)\n", path);
+    }
+    ezLogf("card: %d settings from a phone (cards/%s)\n", n, id);
+    phones_kept(id, (int)ez2_json_num(j, "n", 0));
+    ez2_json_free(j);
+}
+
 static void sign_in(Side *s, const ez2_card_event *e)
 {
     Side *other = &C.side[s == C.side];
     char leaf[64], text[64], path[2048], line[EZ2_CARD_LONG + 1];
-    int known, stale, i;
+    int known, stale, phone, i;
 
     if (s->in && strcmp(s->uid, e->uid) == 0)
         return;
@@ -1587,7 +1672,16 @@ static void sign_in(Side *s, const ez2_card_event *e)
     /* A reader that shares its players, and had not heard of this one's last credit:
      * the answer to its tap came too late. */
     stale = known && e->has_pin && e->plays <= s->card.reader.plays;
-    if (stale) {
+    phone = known && s->card.from_phone;
+    s->card.from_phone = 0;
+    s->again = s->sets = s->set_opts.have = s->set_skins.have = 0;
+    if (phone) {                        /* newer than what the reader has, whatever it says */
+        s->opts = e->opts;
+        ez2_card_give(&s->card, &s->opts);
+        s->opts.have = 1;
+        ez2_card_learn(&s->card, e, known);
+        player_keep(s);
+    } else if (stale) {
         memcpy(s->opts.v, s->card.reader.opts, sizeof s->opts.v);
         s->opts.have = 1;
         ez2_card_give(&s->card, &s->opts);
@@ -1612,7 +1706,9 @@ static void sign_in(Side *s, const ez2_card_event *e)
     ezLogf("card: %s signed in (cards/%s, side %d)\n", known ? "a known card" : "a new card", leaf,
            (int)(s - C.side) + 1);
     send(s, ez2_card_msg_text(line, sizeof line, "accepted", text), line);
-    if (known && !stale && !e->skins.have)
+    if (phone)
+        send(s, ez2_card_msg_options(line, sizeof line, &s->opts), line);
+    if (phone || (known && !stale && !e->skins.have))
         send(s, ez2_card_msg_skins(line, sizeof line, &s->card), line);
     s->cover = s->card.covers;
     s->cover_new = 0;
@@ -1671,6 +1767,10 @@ static void take_line(int from, const char *line)
     ez2_card_event e;
     Side *s;
 
+    if (phones_sets(from, line)) {
+        phone_take(line);
+        return;
+    }
     if (!ez2_card_event_parse(line, &e))
         return;
     if (e.what == EZ2_CARD_TAP) {       /* not yet anybody */
@@ -1725,7 +1825,9 @@ static void take_line(int from, const char *line)
             ez2_card_take(&s->card, &s->opts);
             ez2_card_take_skins(&s->card, &e.skins);
             player_keep(s);
-            s->opts_done = s->done = 0;
+            s->set_opts  = s->opts;
+            s->set_skins = e.skins;
+            apply_again(s);
         }
     }
 }
@@ -1793,13 +1895,17 @@ void cards_tick(void)
 
     if (!C.on) {
         /* read all the same, or a program that talks fills its pipe */
-        while (guard++ < 16 && ezPluginRead(line, sizeof line))
-            ;
+        while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
+            if (phones_sets(from, line))
+                phone_take(line);
         return;
     }
     if (C.setup) {
         while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
-            setup_line(from, line);
+            if (phones_sets(from, line))
+                phone_take(line);
+            else
+                setup_line(from, line);
         return;
     }
     for (k = 0; k < C.nwait; k++)
@@ -2034,7 +2140,7 @@ static int plays_on(int k)
 int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
                     int duo, int rungs, int step[EZ2_PLAYERS])
 {
-    char line[1024], out[EZ2_CARD_LINE + 1];
+    char line[PHONE_LINE], out[EZ2_CARD_LINE + 1];
     double now;
     int guard = 0, from, k, any = 0;
 
@@ -2060,6 +2166,17 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
     while (guard++ < 8 && ezPluginReadFrom(&from, line, sizeof line)) {
         ez2_card_event e;
 
+        if (phones_sets(from, line)) {  /* each has all of the player's that are not kept yet */
+            for (k = 0; k < C.nwait && !(C.wait[k].from == from && strncmp(C.wait[k].line, line, 12 + 7 + EZ2_CARD_ID) == 0); k++)
+                ;
+            if (k == C.nwait && C.nwait < WAITING / 2)
+                C.nwait++;
+            if (k < C.nwait) {
+                C.wait[k].from = from;
+                snprintf(C.wait[k].line, sizeof C.wait[0].line, "%s", line);
+            }
+            continue;
+        }
         if (!ez2_card_event_parse(line, &e))
             continue;
         if (e.what == EZ2_CARD_SPEED) {
@@ -2203,13 +2320,14 @@ void cards_apply(const char *mode_name, SelectState *st)
         cards_tick();                   /* one that came while this was loading */
     s = player(0);
     t = player(1);
-    if (!(s && !s->done) && !(t && !t->done))
+    if (!(s && (!s->done || s->again)) && !(t && (!t->done || t->again)))
         return;
     select_opts_get(&o, st);
     cards_apply_opts(mode_name, &o);
     select_opts_set(st, &o);
-    if (s && !s->done) {
+    if (s && (!s->done || s->again)) {
         s->done = 1;
+        s->again = s->sets = s->set_opts.have = s->set_skins.have = 0;
         if (g_p2_join) {                /* 2P's dial stays where it was */
             if (m == EZ2_MODE_CV2) {
                 two->speed_index = two->speed_index < 0 ? 1 : two->speed_index;
@@ -2236,8 +2354,9 @@ void cards_apply(const char *mode_name, SelectState *st)
                 st->opts[0].speed_pct = s->card.speed;
         }
     }
-    if (t && !t->done) {
+    if (t && (!t->done || t->again)) {
         t->done = 1;
+        t->again = t->sets = t->set_opts.have = t->set_skins.have = 0;
         if (m == EZ2_MODE_CV2) {
             two->note_style = t->card.note_cv2;
             if (t->card.speed_cv2 >= 0)
@@ -2255,7 +2374,17 @@ void cards_apply(const char *mode_name, SelectState *st)
 static void stage_done(Side *s, const PlayResult *r, const ez2_score *sc, long total, int place)
 {
     char line[EZ2_CARD_LINE + 1];
+    int i;
 
+    if (s->again) {                     /* the stage was played with the ones before */
+        if (s->set_opts.have) {
+            ez2_card_take(&s->card, &s->set_opts);
+            ez2_card_take_skins(&s->card, &s->set_skins);
+        }
+        for (i = 0; i < s->sets; i++)
+            ez2_card_set(&s->card, s->set[i].key, s->set[i].v);
+        ez2_covers_clamp(&s->card.covers);
+    }
     s->card.stages++;
     s->cover_new = 0;
     ez2_card_give(&s->card, &s->opts);
@@ -2495,6 +2624,16 @@ void cards_file(int side, char *id, size_t n)
     if (s)
         id_of(s, is);
     snprintf(id, n, "%s", is);
+}
+
+int cards_plays(int p, char *id, size_t n)
+{
+    const Side *s = player(p);
+
+    if (!s || !s->done)
+        return 0;
+    cards_file(p, id, n);
+    return id[0] != 0;
 }
 
 void cards_named(int side, const char *name)

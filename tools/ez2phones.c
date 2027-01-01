@@ -7,6 +7,9 @@
  * input what is being played; the end of that input is its own. ez2/phoneapi.h has the
  * answers and what they never hold. Here is the network, and nothing else:
  *
+ * What a player sets on their phone goes the other way, a line on the standard output that
+ * the game reads as it does a card reader's.
+ *
  *   TCP 5739   HTTP/1.1, GET only, one request a connection
  *   UDP 5739   "EZ2PORT?" is answered with "EZ2PORT 1 5739", so the app finds the game
  *
@@ -90,7 +93,7 @@ static int hear(void *arg)
     while (fgets(line, sizeof line, stdin)) {
         char *c;
 
-        if (strncmp(line, "{\"ev\":\"live\"", 12) != 0 || !(c = (char *)malloc(strlen(line) + 1)))
+        if ((strncmp(line, "{\"ev\":\"live\"", 12) != 0 && strncmp(line, "{\"ev\":\"kept\"", 12) != 0) || !(c = (char *)malloc(strlen(line) + 1)))
             continue;
         strcpy(c, line);
         ez2_mutex_lock(&g_mu);
@@ -230,7 +233,7 @@ static int by_address(const char *in)
 static void answer(Conn *c)
 {
     ez2_phonereply r;
-    char *target, *end;
+    char line[1400], *target, *end;
 
     if (strncmp(c->in, "GET ", 4) != 0) {
         reply(c, 405, "text/plain", "", 0);
@@ -244,6 +247,9 @@ static void answer(Conn *c)
     }
     *end = 0;
     ez2_phoneapi_ask(g_api, target, (long long)time(0), &r);
+    while (ez2_phoneapi_tell(g_api, line, sizeof line))
+        fputs(line, stdout);
+    fflush(stdout);
     reply(c, r.status, r.type, r.body, r.n);
     free(r.body);
 }

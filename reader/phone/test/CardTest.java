@@ -22,6 +22,7 @@ final class CardTest {
             check(Cabinet.place(no) == null, "no address: " + no);
         check(Cabinet.passes("/api/live") && Cabinet.passes("/disc") && !Cabinet.passes("/ui/app.js") && !Cabinet.passes("//x/api/"), "what is passed on");
         check(Cabinet.who("E2010203040506FF").equals("6e115f071a623fd0fad2ef6beb8465580b4a96205c5406bcc63d4c13f40d4f49"), "who the phone is, as ez2/phoneapi.c has it");
+        check(Cabinet.signed("E2010203040506FF", "who=x&nonce=1&NoteSpeed=400").equals("who=x&nonce=1&NoteSpeed=400&sig=5a626f3d7f42bbaf00ff914756b0cfcd61008c4f83251fcdea857dbcb47e353e"), "a signed request");
         System.out.println("card ok");
     }
 }

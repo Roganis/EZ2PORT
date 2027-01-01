@@ -9,6 +9,7 @@ Part of the EZ2DECOMP port. See ../LICENSE.
   * the title gives way to a song, that one to the title, and the next is another;
   * a START of either side ends it and is the title's: the mode select is next;
   * TEST opens the test menu, and a card ends it for the title;
+  * the lamps of both sides' buttons light with its notes, and are out after it;
   * a reader hears of no song, and nothing is written in the game;
   * AttractSong = off: the title alone;
   * it is heard when the title's song is: ATTRACT SOUND off mutes both, but not in free play.
@@ -40,7 +41,7 @@ def main():
             f.write("[Port]\nCreditCoins = %d\nUpdateCheck = off\nCardReader = %s\n%s" % (coins, os.ttyname(b), settings))
         with open(os.path.join(d, "run.osc"), "w") as f:
             f.write(script)
-        env = dict(os.environ, XDG_CONFIG_HOME=d, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", EZ2_TRACE_SCREENS="1",
+        env = dict(os.environ, XDG_CONFIG_HOME=d, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", EZ2_TRACE_SCREENS="1", EZ2_TRACE_LAMPS="1",
                    EZ2_DEMO_SECONDS=seconds, EZ2_ORACLE_SCRIPT=os.path.join(d, "run.osc"), EZ2_ORACLE_MAX_FRAMES="60000")
         for k in ("EZ2_FAITHFUL", "EZ2_THEME", "EZ2_ORACLE_OUT", "EZ2_ORACLE_UNPACED"):
             env.pop(k, None)
@@ -77,7 +78,7 @@ def main():
 
     press = "screen demo\nat 60\npress %s 3\n"
     jobs = {
-        "loop": lambda: run("loop", "1,1", "", 5, 120),
+        "loop": lambda: run("loop", "1,12", "", 5, 120),
         "start1": lambda: run("start1", "1,30", press % "start1", 5, 100),
         "start2": lambda: run("start2", "1,30", press % "start2", 5, 100),
         "test": lambda: run("test", "1,30", press % "test", 4, 100),
@@ -97,6 +98,19 @@ def main():
     songs = got["loop"][1]
     check(len(songs) == 2 and songs[0] != songs[1], "the second song is another", songs)
     check("two players: 7 lanes each" in got["loop"][3], "both sides play it", got["loop"][3][-500:])
+    # the demo's own stretch of the log, its READY count (which pulses whole rows) left out
+    text = got["loop"][3]
+    song = text[text.index("screen: demo"):]
+    song = song[:song.index("screen: title")]
+    lit, ups, held = {}, {}, []
+    for ms, lamp, on in re.findall(r"^lamp: (\d+) (P[12] (?:[1-5]|Turntable)) (on|off)", song, re.M):
+        if on == "on":
+            lit[lamp] = int(ms)
+        elif lamp in lit:
+            held.append((lamp, int(ms) - lit.pop(lamp)))
+    for side in ("P1", "P2"):
+        check(len({l for l, _ in held if l.startswith(side)}) >= 3, side + "'s buttons light with the notes", held[:20])
+    check([h for h in held if h[0].startswith("P1")] and not lit, "no lamp stays lit after it", lit)
     silent = [bool(re.search(r"^demo: .*silent", got[n][3], re.M)) for n in ("loop", "free", "coins")]
     check(silent == [False, False, True], "it is heard when the title's song is", silent)
     check(not any(g[2] for g in got.values()), "a reader hears of no song", [g[2] for g in got.values()])

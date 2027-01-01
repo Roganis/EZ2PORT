@@ -105,6 +105,7 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
     { "Lift",            offsetof(ez2_card, covers.lift.on),      0, 1 },
     { "LiftSkin",        offsetof(ez2_card, covers.lift.design),  0, EZ2_COVER_DESIGNS - 1 },
     { "LiftAt",          offsetof(ez2_card, covers.lift.at),      EZ2_COVER_MIN, EZ2_COVER_MAX },
+    { "FromPhone",       offsetof(ez2_card, from_phone),   0, 1 },
     { "SearchShown",     offsetof(ez2_card, search_on),    0, 1 },
     { "Stages",          offsetof(ez2_card, stages),       0, 1000000000 },
     { "ReaderPlays",     offsetof(ez2_card, reader.plays), 0, 1000000000 }
@@ -114,6 +115,58 @@ static const struct { const char *key; size_t at; int lo, hi; } kInt[] = {
 static int *field(ez2_card *c, int i)
 {
     return (int *)((char *)c + kInt[i].at);
+}
+
+const char *ez2_card_setting(const ez2_card *c, int i, int *v, int *lo, int *hi)
+{
+    static char skin[EZ2_MODE_COUNT][40];
+    int k;
+
+    for (k = 0; k < INTS; k++) {
+        const char *key = kInt[k].key;
+
+        if (!strcmp(key, "Speed") || !strcmp(key, "SpeedCatch") || !strcmp(key, "FromPhone") ||
+            !strcmp(key, "SearchShown") || !strcmp(key, "Stages") || !strcmp(key, "ReaderPlays") || i-- > 0)
+            continue;
+        *v  = *field((ez2_card *)c, k);
+        *lo = kInt[k].lo;
+        *hi = kInt[k].hi;
+        if (!strncmp(key, "NoteSpeed", 9)) {        /* the file takes any; these are ones to play with */
+            *lo = 50;
+            *hi = 3000;
+        }
+        return key;
+    }
+    for (k = 0; k < EZ2_MODE_COUNT; k++)
+        if (k != EZ2_MODE_CATCH && k != EZ2_MODE_CV2 && ez2_mode_style_count((ez2_mode)k) > 1 && i-- == 0) {
+            snprintf(skin[k], sizeof skin[k], "PanelSkin.%s", ez2_mode_name((ez2_mode)k));
+            *v  = c->style[k];
+            *lo = 0;
+            *hi = ez2_mode_style_count((ez2_mode)k) - 1;
+            return skin[k];
+        }
+    return 0;
+}
+
+int ez2_card_set(ez2_card *c, const char *key, int v)
+{
+    const char *is;
+    int i, was, lo, hi;
+
+    for (i = 0; (is = ez2_card_setting(c, i, &was, &lo, &hi)) != 0; i++) {
+        if (strcmp(is, key) != 0)
+            continue;
+        if (v < lo || v > hi)
+            return 0;
+        if (strncmp(key, "PanelSkin.", 10) == 0)
+            c->style[ez2_mode_from_name(key + 10)] = v;
+        else
+            for (i = 0; i < INTS; i++)
+                if (strcmp(kInt[i].key, key) == 0)
+                    *field(c, i) = v;
+        return 1;
+    }
+    return 0;
 }
 
 /* A PIN's hash as a reader says it, or nothing. */

@@ -6,7 +6,7 @@ With EZ2_ROOT and EZ2_EXE (the game's folder, its unpacked executable) the songs
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
-import hashlib, json, os, socket, struct, subprocess, sys, tempfile, time, urllib.parse
+import hashlib, hmac, json, os, socket, struct, subprocess, sys, tempfile, time, urllib.parse
 
 UID, PIN, SECRET, ADDED = "04A23B91AABBCC", "0123456789abcdef0123456789abcdef", "JBSWY3DPEHPK3PXP", "E2001122334455FF"
 sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
@@ -122,6 +122,45 @@ with tempfile.TemporaryDirectory() as d:
         tell({"ev": "other"})
         r = get("/api/live")
         check(r["at"] == "idle" and len(r["last"]) == 1 and r["last"][0]["ago"] <= 5, "once over it is among the last ones")
+
+        # a player's settings: theirs to read, and to change with their card's own signature
+        r = get("/api/settings", who=who(UID))
+        check(r["name"] == "ROGA" and r["set"]["NoteSkin"][1:] == [0, 11] and r["set"]["PanelSkin.StreetMix"][2] == 21 and r["covers"][0],
+              "a player's settings, with what each can be")
+        check(get("/api/settings", who=who("04")) == 404 and get("/api/settings") == 404, "and nobody else's")
+
+        def change(uid, by=None, nonce=None, tail="", **q):
+            n = nonce or get("/api/settings", who=who(uid))["nonce"]
+            s = urllib.parse.urlencode(dict(who=who(uid), nonce=n, **q))
+            sig = hmac.new(leaf(by or uid).encode(), s.encode(), hashlib.sha256).hexdigest()
+            return n, get("/api/set?" + s + "&sig=" + sig + tail)
+        check(change(UID, NoteSkin=12)[1] == 404 and change(UID, Stages=5)[1] == 404 and change(UID, NoteSkin="-1")[1] == 404 and change(UID)[1] == 404,
+              "a value out of its range, no setting at all")
+        check(change(UID, by="04FF", NoteSkin=3)[1] == 404 and get("/api/set", who=who(UID), NoteSkin=3) == 404, "another card's signature, and none")
+        check(change(UID, nonce="0" * 32, NoteSkin=3)[1] == 404 and change(UID, tail="0", NoteSkin=3)[1] == 404, "a number the game never gave, a longer signature")
+        n, r = change(UID, NoteSkin=3, NoteSpeed=412)
+        check(r == {"ok": 1}, "changed")
+        check(change(UID, nonce=n, NoteSkin=5)[1] == 404, "and not twice with the same number")
+        check(change(ADDED, LaneCover=1)[1] == {"ok": 1}, "the phone that was added changes them too")
+        told = []
+        while not told or "LaneCover" not in told[-1]:
+            x = p.stdout.readline()
+            if x.startswith(b"{"):
+                told.append(json.loads(x))
+        check(len(told) == 2 and told[0]["ev"] == "set" and told[0]["id"] == leaf(UID) and told[1]["NoteSkin"] == 3 and told[1]["NoteSpeed"] == 412,
+              "the game is told, and only of those: %s" % told)
+        r = get("/api/settings", who=who(UID))
+        check(r["waits"] == 1 and r["set"]["NoteSkin"][0] == 3, "they show at once")
+        tell({"ev": "kept", "id": leaf(UID), "n": told[0]["n"]})
+        check(get("/api/settings", who=who(UID))["waits"] == 1, "an older answer of the game's is not theirs")
+        tell({"ev": "kept", "id": leaf(UID), "n": told[1]["n"]})
+        r = get("/api/settings", who=who(UID))
+        check(r["waits"] == 0 and r["set"]["NoteSkin"][0] == 0, "and then the file says")
+        with open(os.path.join(cards, leaf(UID) + ".results"), "w") as f:
+            f.write('{"t":5,"key":"babydance"}\n{"t":4,\nnonsense\n{"t":3}\n')
+        check(get("/api/results", id=me["id"]) == {"results": [{"t": 5, "key": "babydance"}, {"t": 3}]}, "the last results, without a broken line")
+        check(get("/api/results", id=leaf(UID)) == 404 and get("/api/results", id=get("/api/players")["players"][0]["id"]) in
+              ({"results": []}, {"results": [{"t": 5, "key": "babydance"}, {"t": 3}]}), "by who they are")
 
         for bad in (b"POST /api/players HTTP/1.1\r\n\r\n", b"GET ../../etc/passwd HTTP/1.1\r\n\r\n", b"\0\0\0\r\n\r\n",
                     b"GET /api/hello HTTP/1.1\r\nHost: example.org\r\n\r\n", b"GET /" + b"a" * 5000, b"GET /\r\n\r\n"):

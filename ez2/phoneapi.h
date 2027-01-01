@@ -7,7 +7,11 @@
  * game knows. tools/ez2phones.c is the network; here are the answers, out of the game's
  * files and the settings folder's, and out of what the game says on the pipe.
  *
- * IT ONLY READS. There is no request that changes a thing, here or in the game.
+ * ONE REQUEST CHANGES SOMETHING, a player's own settings (ez2_card_setting), and it has to
+ * be theirs. It is signed with what only the phone and the game know, the card's file name
+ * (the hash of its number), over a number that the game made for it and takes once: who
+ * listens on the network can neither make one nor send it again. Nothing is written here:
+ * the game is told (ez2_phoneapi_tell), does it when it has a moment, and says so.
  *
  * WHAT NEVER LEAVES: a card's number, a PIN, a phone code's secret - nor the name of a
  * player's file, which is a hash of the card's number, and a card with a four-byte number
@@ -24,6 +28,10 @@
  *   /api/players                  the players, and their rank in each mode
  *   /api/player?id=P&mode=M       one: the songs the rank is made of, every play, rivals
  *   /api/me?who=H                 which player has the card of that hash
+ *   /api/results?id=P             the last songs they played, as the result's ADVANCED page
+ *                                 has them (tools/ez2play/playlog.c), the newest first
+ *   /api/settings?who=H           that player's settings, [value, least, most], and a `nonce`
+ *   /api/set?who=H&nonce=N&Key=V&...&sig=S    S: the HMAC-SHA256 of all before `&sig=`
  *   /disc?mode=M&key=K[&tier=T]   the song's disc, as a BMP
  */
 #ifndef EZ2_PHONEAPI_H
@@ -52,12 +60,18 @@ typedef struct ez2_phonereply {
 ez2_phoneapi *ez2_phoneapi_open(const char *root, const char *exe, const char *build, const char *secret);
 void          ez2_phoneapi_close(ez2_phoneapi *a);
 
-/* A line of the game's (`{"ev":"live",...}`, tools/ez2play/phones.c); others are left
+/* A line of the game's (`{"ev":"live",...}` and `{"ev":"kept",...}`, tools/ez2play/phones.c); others are left
  * alone. `now`: seconds, for how long ago a song was played. */
 void ez2_phoneapi_hear(ez2_phoneapi *a, const char *line, long long now);
 
 /* `target` is a GET's, with its `?`. Always fills `r`. */
 void ez2_phoneapi_ask(ez2_phoneapi *a, const char *target, long long now, ez2_phonereply *r);
+
+/* The next line for the game, `{"ev":"set","id":FILE,"n":N,"Key":V,...}`; 0 = none. */
+int ez2_phoneapi_tell(ez2_phoneapi *a, char *line, size_t n);
+
+/* The signature of a request, `what`, by the card whose file is `leaf16`. */
+void ez2_phoneapi_sign(const char *leaf16, const char *what, size_t n, char out[65]);
 
 /* The hash of a card's number the app asks with: of the player's file name, so that the
  * game, which keeps no number, can tell. */

@@ -151,6 +151,8 @@ function card() {
     show(el('div.card', null, el('div.head', null, 'EZ2PORT'),
         el('div.name', null, G.me ? G.me.name : ''), el('div.id', null, id), G.gem !== undefined && G.me ? gem(G.gem) : null),
       el('button.nfc.' + nfc, { style: 'display:block;width:100%', onclick: () => phone.nfc === 'off' && Phone.settings() }, W(nfc)),
+      G.me ? el('div.acts', null, el('button.act.main', { onclick: () => go('settings') }, W('settings')),
+        el('button.act', { onclick: () => go('results', G.me.id) }, W('results'))) : null,
       el('div.note', null, G.up && !G.me ? W('unknown') : W('note')),
       window.Phone ? el('div.acts', null, el('button.act', { onclick: () => Phone.save() }, W('save')),
         el('button.act', { onclick: () => Phone.bring() }, W('bring'))) : null);
@@ -362,10 +364,175 @@ function person(id, mode) {
       el('div.way', null, el('div.t' + c, { style: 'transform:' + scale((o.pct || 0) / 100) })),
       el('div.note', { style: 'padding-right:16px' }, !o.pts ? W('norank') : o.next ? W('topoints', pts(o.next)) : W('top')),
       won + lost ? el('div.note', { style: 'padding-top:12px' }, W('versus').replace('%a', won).replace('%b', lost)) : null,
+      el('div.acts', null, el('button.act', { onclick: () => go('results', id) }, W('results'))),
       p.rivals.length ? [head(W('rivals')), el('div.chips', { style: 'padding-top:4px' }, p.rivals.map(r => el('button', { onclick: () => go('player', r.id, m) }, r.name)))] : null,
       fold(W('classic'), (o.rows || []).slice(0, o.hot), worth), fold(W('bms'), (o.rows || []).slice(o.hot), worth),
       fold(W('recent'), o.recent.map(song_), x => songRow(x, m, null)), fold(W('plays'), plays, play),
       plays.length ? null : empty(W('noplays')));
+  };
+}
+
+/* ---- the settings: the names and values are the card's file's (ez2_card_setting) ---- */
+
+const SKINS = [...Array(12).keys()].map(i => 'SKIN ' + String(i).padStart(2, '0'));
+const PICK = {
+  NoteSkin: SKINS, NoteSkinCV2: ['SKIN 1', 'SKIN 2'], Fader: ['OFF', 'FADE OUT', 'FADE IN', 'BLINK'], PanelEffect: ['OFF', 'REVERSE', '4D', '5D'],
+  Background: ['BG ON', 'BLACK', 'BG OFF'],
+};
+const ON = new Set(['JudgementChange', 'BassBoost', 'TrebleBoost', 'LaneCover', 'Lift']);
+const PART = [
+  ['speed', 'NoteSpeed', 'NoteSpeedCatch', 'SpeedCV2'],
+  ['covers', 'LaneCover', 'LaneCoverAt', 'LaneCoverSkin', 'Lift', 'LiftAt', 'LiftSkin', 'ComboSeeThrough', 'JudgeSeeThrough'],
+  ['look', 'NoteSkin', 'NoteSkinCV2', 'Fader', 'PanelEffect', 'Background', 'JudgementChange', 'Catcher', 'CatchSkin'],
+  ['sound', 'BassBoost', 'TrebleBoost'],
+];
+
+function settings() {
+  show(empty(W('loading')));
+  const was = {}, put = {};
+  let want = {}, soon, busy = false;
+  const say = t => { $('under').textContent = W(t); };
+  const change = (k, v) => {
+    if (v === was[k]) delete want[k]; else want[k] = v;
+    clearTimeout(soon);
+    soon = setTimeout(send, 700);
+  };
+  const fill = r => { for (const k in r.set) { was[k] = r.set[k][0]; if (put[k] && !(k in want)) put[k](was[k]); } };
+  async function send() {                   // what came meanwhile goes after it
+    const now = turn, those = want;
+    if (busy || !Object.keys(those).length) return;
+    busy = true;
+    want = {};
+    try {
+      const r = await ask('/api/settings', { who: phone.who });
+      const ok = r && await ask('/api/set', { who: phone.who, nonce: r.nonce, ...those });
+      if (ok) await new Promise(done => setTimeout(done, 800));         // the game takes it at once, or after the song
+      const is = await ask('/api/settings', { who: phone.who });
+      if (now !== turn) return;
+      if (is) fill(is);
+      say(!ok ? 'notkept' : is && is.waits ? 'later' : 'kept');
+    } catch (e) {
+      want = { ...those, ...want };
+      if (now === turn) { say('notkept'); soon = setTimeout(send, 3000); }
+    } finally {
+      busy = false;
+      if (now === turn && Object.keys(want).length && !soon) soon = setTimeout(send, 700);
+    }
+  }
+  const line = (name, ...k) => el('label.row.set', null, el('div.what', null, el('b', null, name)), ...k);
+  function control(k, [v, lo, hi], names) {
+    const mode = k.startsWith('PanelSkin.') && k.slice(10), name = mode ? words(mode) : W('s_' + k);
+    if (ON.has(k)) {
+      const i = el('input', { type: 'checkbox', onchange: () => change(k, +i.checked) });
+      (put[k] = x => { i.checked = x > 0; })(v);
+      return line(name, i, el('span.switch'));
+    }
+    if (/At$|SeeThrough$/.test(k)) {
+      const i = el('input', { type: 'range', min: lo, max: hi, step: 1, oninput: () => { o.textContent = i.value + ' %'; change(k, +i.value); } }), o = el('output');
+      (put[k] = x => { i.value = Math.max(lo, x); o.textContent = i.value + ' %'; })(v);
+      return line(name, i, o);
+    }
+    if (/Speed/.test(k)) {
+      const i = el('input', { type: 'number', min: lo, max: hi, step: 1, placeholder: '–', onchange: () => to(+i.value) }), by = k === 'SpeedCV2' ? 1 : 10;
+      const to = x => { x = Math.max(lo, Math.min(hi, Math.round(x) || lo)); i.value = x; change(k, x); };
+      const step = d => el('button', { type: 'button', 'aria-label': name + (d > 0 ? ' +' : ' −') + by, onclick: e => { e.preventDefault(); to((+i.value || (by > 1 ? 400 : 0)) + d * by); } }, d > 0 ? '+' : '−');
+      (put[k] = x => { if (document.activeElement !== i) i.value = x < lo ? '' : x; })(v);
+      return line(name, el('span.step', null, step(-1), i, step(1)));
+    }
+    const list = PICK[k] || (/Skin$/.test(k) && k !== 'CatchSkin' ? names : null);
+    const i = el('select', { onchange: () => i.value !== '' && change(k, +i.value) }, v < lo ? el('option', { value: '' }, '–') : null);
+    for (let x = lo; x <= hi; x++) i.append(el('option', { value: x }, list && list[x] ? list[x] : (k === 'Catcher' ? '' : 'SKIN ') + (x + 1)));
+    (put[k] = x => { i.value = x < lo ? '' : x; })(v);
+    return line(name, i);
+  }
+  return async () => {
+    const now = turn;
+    if (!G.modes.length) await hello();
+    const r = await ask('/api/settings', { who: phone.who });
+    if (now !== turn) return 0;
+    if (!r) return void show(empty(W('unknown')));
+    fill(r);
+    show(el('div.note', null, W('from')),
+      PART.flatMap(([part, ...keys]) => [head(W(part)), ...keys.filter(k => r.set[k]).map(k => control(k, r.set[k], r.covers))]),
+      head(W('panels')), Object.keys(r.set).filter(k => k.startsWith('PanelSkin.')).map(k => control(k, r.set[k])));
+  };
+}
+
+/* ---- the last results, and the game's ADVANCED page of one (tools/ez2play/advanced.c) ---- */
+
+const when = t => new Date(t * 1000).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const titleOf = async r => (await songs(r.mode)).by.get(r.key.toLowerCase()) || { key: r.key, title: r.key };
+
+function results(id) {
+  show(empty(W('loading')));
+  return async () => {
+    const now = turn;
+    if (!G.modes.length) await hello();
+    const r = await ask('/api/results', { id });
+    const list = r ? r.results : [], of = [];
+    for (const x of list) of.push(await titleOf(x));
+    if (now !== turn) return 0;
+    show(list.length ? list.map((x, i) => el('button.row', { onclick: () => go('result', id, x.t) },
+      el('div.what', null, el('b', null, of[i].title), el('small', null, TIER[x.tier] + ' ' + x.lv + ' · ' + when(x.t))),
+      el('div.num', null, n(x.score), x.plus > 0 ? el('small.up', null, '+' + pts(x.plus)) : null), grade(x.grade, x.failed))) : empty(W('noresults')));
+  };
+}
+
+function svg(w, h, ...kids) {
+  const make = (tag, more) => {
+    const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const k in more) e.setAttribute(k, more[k]);
+    return e;
+  };
+  const s = make('svg', { viewBox: '0 0 ' + w + ' ' + h, class: 'graph' });
+  s.append(...kids.map(k => make(...k)));
+  return s;
+}
+
+function gaugeOf(x) {                       // across the whole song: a play cut short stops before the end
+  const g = x.gauge, at = (v, i) => (i * 340 / 59).toFixed(1) + ' ' + (102 - v).toFixed(1);
+  const line = g.map(at).join(' L');
+  return svg(340, 104, ...[2, 27, 52, 77, 102].map(y => ['path', { d: 'M0 ' + y + 'H340', class: 'rule' }]),
+    ['path', { d: 'M0 102 L' + line + ' L' + ((g.length - 1) * 340 / 59).toFixed(1) + ' 102Z', class: 'under' }], ['path', { d: 'M' + line, class: 'line' + (x.failed ? ' bad' : '') }]);
+}
+
+function timingOf(x) {
+  const sum = c => c.reduce((a, b) => a + b, 0), most = Math.max(1, ...x.hit.map(sum)), w = 340 / x.hit.length, bars = [];
+  x.hit.forEach((c, i) => {
+    let y = 102;
+    c.forEach((v, j) => {
+      const h = v * 98 / most;
+      if (v) bars.push(['rect', { x: (i * w + .8).toFixed(1), y: (y -= h).toFixed(1), width: (w - 1.6).toFixed(1), height: h.toFixed(1), class: 'j' + j }]);
+    });
+  });
+  return svg(340, 104, ['path', { d: 'M0 102H340', class: 'rule' }], ['path', { d: 'M170 0V102', class: 'zero' }], ...bars);
+}
+
+function result(id, t) {
+  show(empty(W('loading')));
+  return async () => {
+    const now = turn;
+    if (!G.modes.length) await hello();
+    const r = await ask('/api/results', { id }), x = r && r.results.find(y => String(y.t) === t);
+    if (!x) return void (now === turn && show(empty(W('noresults'))));
+    const s = await titleOf(x);
+    if (now !== turn) return 0;
+    const sum = (name, a, by, b, more) => el('div.sum' + (more || ''), null, el('b', null, name), el('span', null, a), el('small', null, by), el('span', null, b));
+    const combo = Math.min(100, x.notes ? x.max * 100 / x.notes : 0), two = v => v.toFixed(2), half = W(x.classic ? 'classic' : 'bms');
+    const JUDGE = ['KOOL', 'COOL', 'GOOD', 'FAIL', 'MISS'];
+    const note = x.failed ? W('nopoints') : x.place === undefined ? '' : !x.place ? W('notbest', half)
+      : (x.best > x.pts ? W('better', pts(x.best)) : W('place').replace('%n', x.place).replace('%h', half)) + (x.plus > 0 ? '\n' + W('plus', pts(x.plus)) : '');
+    show(el('div.song', null, el('b', null, s.title), el('span', null, words(x.mode) + ' · ' + TIER[x.tier] + ' ' + x.lv), el('em', null, when(x.t))),
+      el('div.got', null, grade(x.grade, x.failed), el('div.big', null, n(x.score)), x.all ? el('small', null, W('all')) : null),
+      el('div.judges', null, JUDGE.map((j, i) => el('div', null, el('small.j' + i, null, j), n(x.counts[i])))),
+      x.pts === undefined ? null : [head(W('songrank')),
+        sum(W('rate'), two(x.rate), '× 90 %', two(x.rate * .9)), sum(W('maxcombo'), two(combo), '× 10 %', '+' + two(combo * .1)),
+        sum(W('ach'), '', '', two(x.ach / 100), '.main'), sum(W('lv'), String(x.lv), '× 10', String(x.lv * 10)),
+        sum(W('songrank1'), '', '', pts(x.pts), '.main.total'), note ? el('div.note.lines', null, note) : null],
+      x.gauge.length > 1 ? [head(W('gauge'), W('gaugewas').replace('%a', x.low).replace('%b', x.gauge[x.gauge.length - 1])), gaugeOf(x)] : null,
+      x.hit.length ? [head(W('timing'), Math.abs(x.ms) < .05 ? W('ontime') : W(x.ms < 0 ? 'msearly' : 'mslate', Math.abs(x.ms).toFixed(1))), timingOf(x),
+        el('div.ends', null, el('span', null, W('early', n(x.early))), el('small', null, '± ' + x.bin * (x.hit.length - 1) / 2 + ' ms'), el('span', null, W('late', n(x.late))))] : null,
+      el('div.acts', null, el('button.act', { onclick: () => { G.tier = x.tier; go('song', x.mode, x.key); } }, W('tosong'))));
   };
 }
 
@@ -400,8 +567,8 @@ const ICON = {
   card: 'M3 6h18v12H3zM3 10h18M6 15h5', live: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 6a6 6 0 0 1 6 6',
   songs: 'M4 6h11M4 11h11M4 16h7M18 5v11M18 16a2.5 2.5 0 1 1-5 1 2.5 2.5 0 0 1 5-1z', players: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-4 3-6 6-6s6 2 6 6M16 4.5a3.5 3.5 0 0 1 0 6.500M18 14.500c2.500.7 4 2.500 4 5.500',
 };
-const PAGE = { card, live, songs: list, players: people, song, player: person, link };
-const UNDER = { song: 'songs', player: 'players' };
+const PAGE = { card, live, songs: list, players: people, song, player: person, link, settings, results, result };
+const UNDER = { song: 'songs', player: 'players' }, MINE = { settings: 1, results: 1, result: 1 };
 
 function tabs(now) {
   $('tabs').replaceChildren(...['card', 'live', 'songs', 'players'].map(k => {
@@ -418,12 +585,13 @@ function why() { return W(window.Phone && Phone.vpn() ? 'vpn' : 'lost'); }
 
 function open_() {
   const [what, ...args] = (location.hash.slice(1) || 'card').split('/').map(decodeURIComponent);
-  const name = PAGE[what] ? what : 'card', top = UNDER[name] || name;
+  const name = PAGE[what] ? what : 'card', own = MINE[name] && (name === 'settings' || (G.me && args[0] === G.me.id));
+  const top = MINE[name] ? own ? 'card' : 'players' : UNDER[name] || name;
   const mine_ = ++turn;
   clearTimeout(timer);
   $('strip').replaceChildren();
   $('under').textContent = '';
-  $('title').textContent = W('h_' + top);
+  $('title').textContent = W('h_' + (MINE[name] ? name : top));
   tabs(top);
   $('page').scrollTop = 0;
   const look = PAGE[name](...args);

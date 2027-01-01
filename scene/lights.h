@@ -110,6 +110,12 @@ void ez2_lights_ready(int counting_past_cue);
  * blinks on the beat at two-thirds duty for the whole song. */
 void ez2_lights_beat(int on);
 
+/* THE PORT'S OWN: a button the song that plays itself presses, by its slot
+ * (ez2/lamps.h), so its lamp shows a passer-by which button a key of the
+ * screen is. Beside the real buttons, in the play shape alone; leaving that
+ * lets go of them all. */
+void ez2_lights_auto(int slot, int down);
+
 /* Once a frame, after input has been polled. Reads the input levels into the
  * slot trackers, runs the screen's shape, resolves the routing and pushes the
  * result at the hardware.

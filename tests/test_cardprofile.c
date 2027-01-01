@@ -219,6 +219,22 @@ static void test_lines(void)
 }
 
 /* A player from one reader to the other, by way of the file. */
+static void test_settings(void)
+{
+    ez2_card c;
+    const char *key;
+    int i, v, lo, hi, n = 0, bad = 0;
+
+    ez2_card_defaults(&c);
+    for (i = 0; (key = ez2_card_setting(&c, i, &v, &lo, &hi)) != 0; i++, n++)
+        bad += lo >= hi || ez2_card_set(&c, key, lo - 1) || ez2_card_set(&c, key, hi + 1) || !ez2_card_set(&c, key, hi) ||
+               !ez2_card_setting(&c, i, &v, &lo, &hi) || v != hi;
+    check(n > 25 && n <= 48 && !bad, "every setting takes what it can be, and no more");
+    check(!ez2_card_set(&c, "Stages", 5) && !ez2_card_set(&c, "ReaderPlays", 5) && !ez2_card_set(&c, "Name", 1) && !ez2_card_set(&c, "PanelSkin.x", 1),
+          "what is no setting is not set");
+    check(c.style[EZ2_MODE_STREET] == 21 && c.covers.lift.at == EZ2_COVER_MAX, "each where it belongs");
+}
+
 static void test_shared(const char *path)
 {
     int i;
@@ -306,6 +322,7 @@ int main(void)
     test_leaf();
     test_lines();
     test_shared(path);
+    test_settings();
     printf("%s\n", failures ? "FAILED" : "all good");
     return failures != 0;
 }

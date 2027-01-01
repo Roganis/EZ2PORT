@@ -905,7 +905,7 @@ if(SDL3_FOUND)
     tools/ez2play/deck.c tools/ez2play/warm.c tools/ez2play/ahead.c
     tools/ez2play/samples.c
     tools/ez2play/cards.c
-    tools/ez2play/phones.c)
+    tools/ez2play/phones.c tools/ez2play/playlog.c)
   add_dependencies(ez2session ez2_version)
   target_include_directories(ez2session PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
   # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
@@ -1361,6 +1361,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardkept.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardkept_scratch)
   set_tests_properties(card_kept PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
+  # a player's settings from their phone, and a result for it
+  add_test(NAME card_phone
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardphone.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardphone_scratch)
+  set_tests_properties(card_phone PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
   # no lamp stays lit while the next screen loads
   add_test(NAME lamps_dark
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lampsdark.py $<TARGET_FILE:ez2play>)

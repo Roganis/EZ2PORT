@@ -10,6 +10,7 @@
 #include "../ez2/lampcfg.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static ez2_lamps   g_lamps;
@@ -214,6 +215,12 @@ void ez2_lights_select_fx(int page, const int v[4])
     g_fx_page = page;
     memcpy(g_fx_v, v, sizeof g_fx_v);
 }
+static unsigned char g_auto[EZ2_LAMP_SLOTS];
+void ez2_lights_auto(int slot, int down)
+{
+    if (slot >= 0 && slot < EZ2_LAMP_SLOTS)
+        g_auto[slot] = down != 0;
+}
 static int g_ready_pulse, g_beat_on = -1;
 void ez2_lights_ready(int on)        { g_ready_pulse = on; }
 void ez2_lights_beat(int on)
@@ -256,6 +263,21 @@ static void set_routing(int screen)
     ez2_lamps_route(&g_lamps, EZ2_LAMP_ROUTE_P2, test || (play && (g_p2 || g_both_banks)));
 }
 
+/* EZ2_TRACE_LAMPS: every lamp that changes, for the tests. */
+static void trace_lamps(void)
+{
+    static int on = -1, was[EZ2_LAMP_PORTS];
+    int c;
+
+    if (on < 0)
+        on = getenv("EZ2_TRACE_LAMPS") != 0;
+    for (c = 0; on && c < EZ2_LAMP_CHANNELS; c++)
+        if (((was[c / 8] >> c % 8) & 1) != (ez2_lamps_get(&g_lamps, c) != 0) && ez2_lamp_name(c))
+            printf("lamp: %u %s %s\n", ezTimeMs(), ez2_lamp_name(c), ez2_lamps_get(&g_lamps, c) ? "on" : "off");
+    for (c = 0; on && c < EZ2_LAMP_PORTS; c++)
+        was[c] = ez2_lamps_port(&g_lamps, c);
+}
+
 void ez2_lights_frame(int advance)
 {
     static unsigned added_seen;
@@ -286,6 +308,8 @@ void ez2_lights_frame(int advance)
             down = 1;
         if (!down && g_slots[i].channel_b >= 0 && ez2_input_down_raw(g_slots[i].channel_b))
             down = 1;
+        if (g_screen == EZ2_LIGHTS_PLAY && g_auto[(int)g_slots[i].slot])
+            down = 1;
         ez2_lamps_track(&g_lamps, g_slots[i].slot, down);
     }
 
@@ -294,6 +318,8 @@ void ez2_lights_frame(int advance)
      * and undone at teardown, not re-made every tick. */
     if (g_screen != g_screen_at) {
         set_routing(g_screen);
+        if (g_screen != EZ2_LIGHTS_PLAY)
+            memset(g_auto, 0, sizeof g_auto);
         /* A new title is a new TitleDirector, and its ctor starts the beat
          * afresh (KSongPlayerBase::start zeroes the countdown, so the first
          * step fires at once). */
@@ -371,6 +397,7 @@ void ez2_lights_frame(int advance)
     /* applyOutputs @0x40c940 - the routed slots over the top of whatever the
      * screen set, which is the order tick @0x40cc90 does it in. */
     ez2_lamps_apply(&g_lamps);
+    trace_lamps();
 
     /* And out at the cabinet, port by port, which is literally what the next
      * four lines of tick @0x40cc90 are:
