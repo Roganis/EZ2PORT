@@ -287,6 +287,11 @@ int ez2_tt_accum_tick(ez2_tt_accum *a, int delta, int limit);
  * ladder reads the row's +0x33c, which the port takes as zero (NM stays). */
 int ez2_select_tier_step(int tier, int dir, const int have[4]);
 
+/* THE PORT'S STEP: to the next column that has a chart, over the empty ones.
+ * No song of the game's has a gap above NM, so the two differ on added songs
+ * only, where the game's would leave a chart that is shown out of reach. */
+int ez2_select_tier_next(int tier, int dir, const int have[4]);
+
 /* THE CLAMP both steppers end on (clampCursor, 0x446003..0x4461f9), every
  * tick they run: HD without HD falls to NM; SHD without SHD to HD; EX
  * without EX to SHD if there is one, else to HD - UNCHECKED, so a song with

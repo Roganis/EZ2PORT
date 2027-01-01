@@ -553,6 +553,11 @@ static void test_tier_column(void)
           ez2_select_tier_step(3, +1, all) == 3 &&
           ez2_select_tier_step(0, -1, all) == 0,
           "a step moves one column, bounded at both ends");
+    check(ez2_select_tier_next(0, +1, nm_shd) == 2 && ez2_select_tier_next(2, -1, nm_shd) == 0 &&
+          ez2_select_tier_next(2, +1, nm_shd) == 2 && ez2_select_tier_next(1, +1, gap) == 3 &&
+          ez2_select_tier_next(0, +1, nm_ex) == 3 && ez2_select_tier_next(0, +1, nm) == 0 &&
+          ez2_select_tier_next(0, -1, all) == 0 && ez2_select_tier_next(1, +1, all) == 2,
+          "the port's step goes over the empty columns, both ways");
     check(ez2_select_tier_step(1, +1, gap) == 1,
           "STEPPING STOPS BELOW A GAP: up from HD with no SHD stays HD "
           "(`cur >= 3 && !SHD -> 2`) - the port's chart list reached EX");

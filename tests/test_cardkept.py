@@ -9,6 +9,7 @@ Part of the EZ2DECOMP port. See ../LICENSE.
   * a credit's song and category are where the next credit opens, from the title;
   * a boost pressed in a song is on in the next credit's, and off again once
     pressed again;
+  * a stage that was lost is kept, for the song list's lamp;
   * a song that is gone, or a category it is not in, does no harm;
   * with two cards the boosts are player 1's, and player 2's card keeps its own;
   * without a card the list opens on its first song and the boosts are off.
@@ -81,6 +82,8 @@ def main():
         song = re.findall(r"^stage 1 of \d+: .*?([^/\\]+)\.ez", out, re.M)
         tone = re.findall(r"bass boost (on|off), treble boost (on|off)", out)
         kept = []
+        cs = os.path.join(d, "ez2port", "cards")
+        out += "\nlost: %s" % [l for f in sorted(os.listdir(cs)) if f.endswith(".plays") for l in open(os.path.join(cs, f)) if l.startswith("fail ")]
         for uid in cards:
             text = open(leaf(d, uid)).read() if os.path.exists(leaf(d, uid)) else ""
             kept.append(dict(re.findall(r"^([\w.]+) = (.*)$", text, re.M)))
@@ -110,6 +113,7 @@ def main():
     last = a[2][0].get("LastSong.StreetMix", "")
     check(a[0] != first and last.split(" ")[0] not in ("", "0") and last.split(" ")[-1] in a[0],
           "another song, of another category, is on the card", (a[0], last))
+    check(re.search(r"lost: \['fail StreetMix 0 %s" % re.escape(last.split(" ")[-1]), a[3]), "the stage that was lost is in the card's book, for its lamp", a[3][-200:])
     check(b[0] == a[0] and b[2][0].get("LastSong.StreetMix") == last, "the next credit opens on it, in its category", (a[0], b[0], b[2]))
     check(a[1] == "on/off" and b[1] == "on/off", "the boost pressed in it is on in the next one", (a[1], b[1]))
     check(c[1] == "off/off" and c[2][0].get("BassBoost") == "0", "pressed again it is off, and kept so", (c[1], c[2]))

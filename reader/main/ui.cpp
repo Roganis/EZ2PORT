@@ -8,9 +8,10 @@
 
 #include "assets.h"
 #include "gfx.h"
+#include "qr.h"
 #include "modes.h"
 
-enum Screen { CARD, RECENT, PROMPT, NAME, PIN, SESSION, OPTIONS, SONG, COVER, RANK, SEARCH };
+enum Screen { CARD, RECENT, PROMPT, NAME, PIN, SESSION, OPTIONS, SONG, COVER, RANK, SEARCH, CARDS, CODE, PICTURE, RIVALS };
 
 constexpr uint16_t WHITE = rgb(0xf2fbff), TEXTC = rgb(0xc4d8e6), DIM = rgb(0x7d9bb0), FAINT = rgb(0x4f6b80);
 constexpr uint16_t CYAN = rgb(0x35c8ff), YELLOW = rgb(0xffd21a), RED = rgb(0xff5a6a), GREEN = rgb(0x5dffa8);
@@ -31,7 +32,7 @@ static char s_typed[24], s_pin[8];
 static char s_trouble[40];                   /* the touch panel's */
 static int  s_alone;                         /* pictures since anybody touched it */
 static bool s_setting, s_busy;               /* a PIN is being chosen; one is being looked at */
-static int  s_pip_at[4], s_typed_at;
+static int  s_pip_at[6], s_typed_at;
 
 static UiOption s_opt[20];
 static int      s_nopt, s_step_dir, s_step_at = 1000;
@@ -79,9 +80,25 @@ static int   clampi(int v, int a, int b) { return v < a ? a : v > b ? b : v; }
 static void  copy(char *to, size_t n, const char *from) { snprintf(to, n, "%s", from ? from : ""); }
 template <size_t N> static void copy(char (&to)[N], const char *from) { copy(to, N, from); }
 
+static int  s_cards = -1;                    /* those the player added; -1: the game has not said, and there is no page */
+static bool s_adding, s_sure;                /* the next one tapped is theirs; REMOVE was pressed once */
+static char s_cards_say[40];
+#define RIVAL_MOST  3
+#define RIVAL_LINES 5
+#define RIVAL_Y     38
+#define RIVAL_H     44
+static struct { char who[17], name[24]; bool is, here; int at; } s_rival[RIVAL_LINES];       /* the page's players; `at`: pictures since it was touched */
+static int  s_rivals = -1;                   /* how many this player has; -1: the game has not said */
+static int  s_players, s_riv_page, s_riv_wait, s_riv_full;       /* to choose from, -1 = not counted; the first shown; asked; "three at most" */
+static bool s_codes, s_first;                /* the game has phone codes; the one being typed is a new one's first */
+static int  s_code;                          /* this player has one: 1, 2 = and no card */
+static uint64_t s_qr[QR_SIDE];
+static int  s_qr_serial;
+
 static void go(Screen s)
 {
     if (s == S) return;
+    if (S == CARDS && s_adding) { s_adding = false; H.cards(CARDS_STOP); }
     was  = S;
     S    = s;
     t    = 0;
@@ -145,7 +162,7 @@ struct Key {
     const Sprite *icon;
     bool          big;
 };
-enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_SEARCH, K_SL, K_SR = K_SL + 3, K_SBACK = K_SR + 3, K_SCLEAR, K_SSHOW, K_COUNT };
+enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_SEARCH, K_SL, K_SR = K_SL + 3, K_SBACK = K_SR + 3, K_SCLEAR, K_SSHOW, K_CARDS, K_CADD, K_CSTOP, K_CDROP, K_CDONE, K_CODE, K_CNEW, K_CODEBACK, K_CSETUP, K_QBACK, K_QNEXT, K_RIVALS, K_VUP, K_VDOWN, K_VBACK, K_COUNT };
 
 static const Key KEYS_RECENT[] = { { K_CLEAR, { 8, 222, 109, 40 }, "CLEAR LIST", 2, nullptr, false }, { K_SIDE, { 123, 222, 109, 40 }, "", 1, nullptr, false }, { K_BACK, { 8, 270, 224, 42 }, "BACK", 0, nullptr, false } };
 static const Key KEYS_PROMPT[] = { { K_YES, { 8, 208, 224, 52 }, "CREATE PROFILE", 1, nullptr, true }, { K_NO, { 8, 268, 224, 44 }, "NOT NOW", 0, nullptr, false } };
@@ -157,15 +174,32 @@ static const Key KEYS_PIN[] = {
     PK(K_PIN0 + 1, 0, 0, "1", 0, true), PK(K_PIN0 + 2, 1, 0, "2", 0, true), PK(K_PIN0 + 3, 2, 0, "3", 0, true), PK(K_PIN0 + 4, 0, 1, "4", 0, true), PK(K_PIN0 + 5, 1, 1, "5", 0, true), PK(K_PIN0 + 6, 2, 1, "6", 0, true),
     PK(K_PIN0 + 7, 0, 2, "7", 0, true), PK(K_PIN0 + 8, 1, 2, "8", 0, true), PK(K_PIN0 + 9, 2, 2, "9", 0, true), PK(K_PINDEL, 0, 3, "DEL", 2, false), PK(K_PIN0, 1, 3, "0", 0, true), PK(K_PINOK, 2, 3, "OK", 1, true),
     { K_PINCANCEL, { 8, 280, 224, 34 }, "CANCEL", 0, nullptr, false } };
+#define PAD PK(K_PIN0 + 1, 0, 0, "1", 0, true), PK(K_PIN0 + 2, 1, 0, "2", 0, true), PK(K_PIN0 + 3, 2, 0, "3", 0, true), PK(K_PIN0 + 4, 0, 1, "4", 0, true), PK(K_PIN0 + 5, 1, 1, "5", 0, true), PK(K_PIN0 + 6, 2, 1, "6", 0, true), \
+    PK(K_PIN0 + 7, 0, 2, "7", 0, true), PK(K_PIN0 + 8, 1, 2, "8", 0, true), PK(K_PIN0 + 9, 2, 2, "9", 0, true), PK(K_PINDEL, 0, 3, "DEL", 2, false), PK(K_PIN0, 1, 3, "0", 0, true), PK(K_PINOK, 2, 3, "OK", 1, true)
+static const Key KEYS_CARD[]    = { { K_CODE, { 100, 282, 104, 34 }, "PHONE CODE", 0, nullptr, false } };
+static const Key KEYS_CODE[]    = { PAD, { K_CODEBACK, { 8, 280, 90, 34 }, "CANCEL", 0, nullptr, false }, { K_CNEW, { 102, 280, 130, 34 }, "NEW PLAYER", 1, nullptr, false } };
+static const Key KEYS_FIRST[]   = { PAD, { K_CODEBACK, { 8, 280, 224, 34 }, "BACK", 0, nullptr, false } };
+static const Key KEYS_PICTURE[] = { { K_QBACK, { 8, 268, 90, 44 }, "CANCEL", 0, nullptr, false }, { K_QNEXT, { 102, 268, 130, 44 }, "SCANNED", 1, nullptr, false } };
 static const Key KEYS_SESSION[] = { { K_OPTIONS, { 8, 208, 224, 52 }, "OPTIONS", 1, nullptr, true }, { K_OUT, { 8, 268, 224, 44 }, "SIGN OUT", 2, nullptr, false } };
 static const Key KEYS_SESSION_R[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_RANK, { 123, 208, 109, 52 }, "RANK", 1, nullptr, false }, { K_OUT, { 8, 268, 224, 44 }, "SIGN OUT", 2, nullptr, false } };
 /* With a game that has the search. */
 static const Key KEYS_SESSION_S[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 208, 109, 52 }, "SEARCH", 1, nullptr, false }, { K_OUT, { 8, 268, 224, 44 }, "SIGN OUT", 2, nullptr, false } };
 static const Key KEYS_SESSION_SR[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 208, 109, 52 }, "SEARCH", 1, nullptr, false }, { K_RANK, { 8, 268, 109, 44 }, "RANK", 1, nullptr, false }, { K_OUT, { 123, 268, 109, 44 }, "SIGN OUT", 2, nullptr, false } };
+/* And several cards to a player. */
+static const Key KEYS_SESSION_C[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 208, 109, 52 }, "SEARCH", 1, nullptr, false }, { K_CARDS, { 8, 268, 109, 44 }, "CARDS", 1, nullptr, false }, { K_OUT, { 123, 268, 109, 44 }, "SIGN OUT", 2, nullptr, false } };
+static const Key KEYS_SESSION_CR[] = { { K_OPTIONS, { 8, 208, 109, 52 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 208, 109, 52 }, "SEARCH", 1, nullptr, false }, { K_RANK, { 8, 268, 64, 44 }, "RANK", 1, nullptr, false }, { K_CARDS, { 77, 268, 70, 44 }, "CARDS", 1, nullptr, false }, { K_OUT, { 152, 268, 80, 44 }, "SIGN OUT", 2, nullptr, false } };
+static const Key KEYS_ADDING[] = { { K_CSTOP, { 8, 208, 224, 52 }, "CANCEL", 0, nullptr, true } };
+static const Key KEYS_CARDS[] = { { K_CADD, { 8, 208, 109, 52 }, "ADD A CARD", 1, nullptr, false }, { K_CSETUP, { 123, 208, 109, 52 }, "PHONE CODE", 1, nullptr, false }, { K_CDONE, { 123, 268, 109, 44 }, "BACK", 0, nullptr, false }, { K_CDROP, { 8, 268, 109, 44 }, "REMOVE", 2, nullptr, false } };      /* the last: only with some added */
 #define FIND_Y 142                           /* the rows that are stepped: from here, */
 #define FIND_H 44                            /* one to the next */
 #define FK(i) { (uint8_t)(K_SL + (i)), { 8, FIND_Y + (i) * FIND_H, 52, 40 }, "", 0, &IMG_LEFT, false }, { (uint8_t)(K_SR + (i)), { 180, FIND_Y + (i) * FIND_H, 52, 40 }, "", 0, &IMG_RIGHT, false }
 static const Key KEYS_SEARCH[] = { FK(0), FK(1), FK(2), { K_SBACK, { 8, 275, 62, 40 }, "BACK", 0, nullptr, false }, { K_SCLEAR, { 74, 275, 66, 40 }, "CLEAR", 2, nullptr, false }, { K_SSHOW, { 144, 275, 88, 40 }, "SHOW", 1, nullptr, true } };
+/* three rows of keys, when the game has the rivals too */
+#define SESSION3 { K_OPTIONS, { 8, 206, 109, 34 }, "OPTIONS", 1, nullptr, false }, { K_SEARCH, { 123, 206, 109, 34 }, "SEARCH", 1, nullptr, false }, \
+    { K_CARDS, { 8, 280, 109, 34 }, "CARDS", 1, nullptr, false }, { K_OUT, { 123, 280, 109, 34 }, "SIGN OUT", 2, nullptr, false }
+static const Key KEYS_SESSION_V[]  = { SESSION3, { K_RIVALS, { 8, 243, 224, 34 }, "RIVALS", 1, nullptr, false } };
+static const Key KEYS_SESSION_VR[] = { SESSION3, { K_RANK, { 8, 243, 109, 34 }, "RANK", 1, nullptr, false }, { K_RIVALS, { 123, 243, 109, 34 }, "RIVALS", 1, nullptr, false } };
+static const Key KEYS_RIVALS[] = { { K_VUP, { 8, 268, 54, 44 }, "", 0, &IMG_UP, false }, { K_VDOWN, { 66, 268, 54, 44 }, "", 0, &IMG_DOWN, false }, { K_VBACK, { 124, 268, 108, 44 }, "BACK", 1, nullptr, false } };
 static const Key KEYS_RANK[] = { { K_THOT, { 8, 96, 109, 34 }, "HOT", 0, nullptr, false }, { K_TOTHER, { 123, 96, 109, 34 }, "OTHERS", 0, nullptr, false },
     { K_RUP, { 8, 268, 54, 44 }, "", 0, &IMG_UP, false }, { K_RDOWN, { 66, 268, 54, 44 }, "", 0, &IMG_DOWN, false }, { K_RBACK, { 124, 268, 108, 44 }, "BACK", 1, nullptr, false } };
 static const Key KEYS_OPTIONS[] = { { K_LEFT, { 8, 206, 54, 54 }, "", 0, &IMG_LEFT, false }, { K_RIGHT, { 178, 206, 54, 54 }, "", 0, &IMG_RIGHT, false }, { K_DONE, { 8, 268, 224, 44 }, "DONE", 1, nullptr, true },
@@ -185,15 +219,25 @@ static const Key *keys(Screen s, int &n)
 {
 #define SET(k) n = sizeof k / sizeof *k; return k
     switch (s) {
+    case CARD: if (s_codes) { SET(KEYS_CARD); } n = 0; return KEYS_CARD;
+    case CODE: if (s_first) { SET(KEYS_FIRST); } SET(KEYS_CODE);
+    case PICTURE: SET(KEYS_PICTURE);
     case RECENT: SET(KEYS_RECENT);
     case PROMPT: SET(KEYS_PROMPT);
     case NAME: SET(KEYS_NAME);
     case PIN: SET(KEYS_PIN);
     case SEARCH: SET(KEYS_SEARCH);
     case SESSION:
+        if (s_finds && s_cards >= 0 && s_rivals >= 0) { if (s_rank.mode[0]) { SET(KEYS_SESSION_VR); } SET(KEYS_SESSION_V); }
+        if (s_finds && s_cards >= 0) { if (s_rank.mode[0]) { SET(KEYS_SESSION_CR); } SET(KEYS_SESSION_C); }
         if (s_finds) { if (s_rank.mode[0]) { SET(KEYS_SESSION_SR); } SET(KEYS_SESSION_S); }
         if (s_rank.mode[0]) { SET(KEYS_SESSION_R); } SET(KEYS_SESSION);
+    case CARDS:
+        if (s_adding) { SET(KEYS_ADDING); }
+        n = sizeof KEYS_CARDS / sizeof *KEYS_CARDS - !(s_cards > 0 || s_code == 1);
+        return KEYS_CARDS;
     case RANK: SET(KEYS_RANK);
+    case RIVALS: SET(KEYS_RIVALS);
     case OPTIONS:
         n = sizeof KEYS_OPTIONS / sizeof *KEYS_OPTIONS - !(s_nopt && s_opt[w_opt.at()].page);
         return KEYS_OPTIONS;
@@ -242,7 +286,7 @@ static void draw_keys(Screen s, int id, bool live)
             gfx_text(HEAD20, s_opt[w_opt.at()].value, q.r.x + dx, q.r.w, q.r.y + 21 + down, CENTRE, WHITE);
             gfx_text(BODY12, "TAP TO SET", q.r.x + dx, q.r.w, q.r.y + 40 + down, CENTRE, rgb(0xc8f6ff));
         } else {
-            const char *label = q.id == K_CSHOW ? (s_combo ? s_through[s_text] < 100 : s_covs[s_lift].on) ? "HIDE" : "SHOW" : q.id == K_SIDE ? s_side == 2 ? "PLAYER 2" : "PLAYER 1" : q.label;
+            const char *label = q.id == K_CSHOW ? (s_combo ? s_through[s_text] < 100 : s_covs[s_lift].on) ? "HIDE" : "SHOW" : q.id == K_SIDE ? s_side == 2 ? "PLAYER 2" : "PLAYER 1" : q.id == K_CDROP && s_sure ? "SURE?" : q.label;
             gfx_text(q.big ? HEAD20 : HEAD16, label, q.r.x + dx, q.r.w, q.r.y + q.r.h / 2 + down, CENTRE, q.id == K_SSHOW && !find_can() ? FAINT : WHITE);
         }
     }
@@ -258,8 +302,15 @@ static void type_name(void)
     }
 }
 
+static int digits(void) { return S == CODE ? 6 : 4; }
 static void submit_pin(void)
 {
+    if (S == CODE) {
+        if (strlen(s_pin) != 6) { ui_pin_bad("6 digits"); return; }
+        s_busy = true;
+        H.code(s_first ? CODE_FIRST : CODE_LOGIN, s_pin);
+        return;
+    }
     if (strlen(s_pin) != 4) { ui_pin_bad("4 digits"); return; }
     s_busy = true;
     if (s_setting) H.create(s_typed, s_pin); else H.pin(s_pin);
@@ -347,6 +398,35 @@ static void rank_ask(void)
         if (!(s_have >> i & 1)) { H.rank(i); s_rank_wait = 60; return; }
     }
 }
+/* The rivals' page: five players, asked for when it is turned. */
+static void rivals_turn(int to)
+{
+    if (to < 0 || (to && to >= s_players)) return;
+    s_riv_page = to;
+    s_riv_wait = 0;
+    for (auto &r : s_rival) { r.here = false; r.at = 99; }
+}
+static void rivals_ask(void)
+{
+    if (s_riv_full) s_riv_full--;
+    for (auto &r : s_rival) if (r.at < 99) r.at++;
+    if (S != RIVALS || s_playing) return;
+    if (s_riv_wait) { s_riv_wait--; return; }
+    bool all = s_players >= 0;
+    for (int k = 0; all && k < RIVAL_LINES && s_riv_page + k < s_players; k++) all = s_rival[k].here;
+    if (!all) { H.rivals(s_riv_page); s_riv_wait = 60; }
+}
+static void rival_tap(int y)
+{
+    const int k = (y - RIVAL_Y) / RIVAL_H;
+    if (y < RIVAL_Y || k >= RIVAL_LINES || !s_rival[k].here) return;
+    auto &r = s_rival[k];
+    if (!r.is && s_rivals >= RIVAL_MOST) { s_riv_full = 90; return; }
+    r.is = !r.is;
+    r.at = 0;
+    s_rivals += r.is ? 1 : -1;
+    H.rival(r.who, r.is);
+}
 static uint16_t rank_colour(int tier, int along = 0)
 {
     static const uint16_t C[RANK_COLOURS] = { WHITE, rgb(0xff8f2a), YELLOW, rgb(0x52e06a), rgb(0x4d9bff), rgb(0xc07bff), RED, rgb(0xd08a52), rgb(0xc9d6e2), rgb(0xffc53a), 0 };
@@ -431,6 +511,10 @@ static void press(int id)
     case K_RUP: rank_turn(s_rank_page - RANK_LINES); break;
     case K_RDOWN: rank_turn(s_rank_page + RANK_LINES); break;
     case K_RBACK: home(); break;
+    case K_RIVALS: s_players = -1; s_riv_full = 0; rivals_turn(0); go(RIVALS); break;
+    case K_VUP: rivals_turn(s_riv_page - RIVAL_LINES); break;
+    case K_VDOWN: rivals_turn(s_riv_page + RIVAL_LINES); break;
+    case K_VBACK: home(); break;
     case K_CUP:                              /* up is up: the cover less, the lift more */
     case K_CDOWN: cover_at(s_covs[s_lift].at + (s_rep >= 24 ? 3 : 1) * ((id == K_CDOWN) == !s_lift ? 1 : -1)); break;
     case K_TCOMBO: s_combo = true; s_text = 0; break;
@@ -465,6 +549,17 @@ static void press(int id)
     case K_PINCANCEL: H.cancel(); s_uid[0] = 0; copy(s_status, "cancelled"); home(); break;
     case K_OPTIONS: w_opt.set(0); go(OPTIONS); break;
     case K_OUT: H.sign_out(); break;
+    case K_CODE: s_first = s_busy = false; s_pin[0] = s_error[0] = 0; s_alone = 0; go(CODE); break;
+    case K_CODEBACK: s_pin[0] = s_error[0] = 0; s_busy = false; go(s_first ? PICTURE : CARD); break;
+    case K_CNEW: H.code(CODE_NEW, ""); s_pin[0] = s_error[0] = s_name[0] = s_typed[0] = 0; s_busy = false; w_name.set(0); s_alone = 0; go(NAME); break;
+    case K_CSETUP: s_sure = false; copy(s_cards_say, "ONE MOMENT"); H.code(CODE_SETUP, ""); break;
+    case K_QBACK: s_sure = false; copy(s_cards_say, s_code ? "" : "NO PHONE CODE YET"); go(CARDS); break;
+    case K_QNEXT: s_first = true; s_busy = false; s_pin[0] = s_error[0] = 0; go(CODE); break;
+    case K_CARDS: s_sure = false; s_cards_say[0] = 0; go(CARDS); break;
+    case K_CADD: s_sure = false; s_adding = true; s_cards_say[0] = 0; H.cards(CARDS_ADD); break;
+    case K_CSTOP: s_adding = false; s_cards_say[0] = 0; H.cards(CARDS_STOP); break;
+    case K_CDROP: s_cards_say[0] = 0; if (s_sure) H.cards(CARDS_DROP); s_sure = !s_sure; break;
+    case K_CDONE: home(); break;
     case K_LEFT: step_option(-1); break;
     case K_RIGHT: step_option(1); break;
     case K_DONE: H.options_done(); go(SESSION); break;
@@ -472,12 +567,12 @@ static void press(int id)
     default:
         if (id >= K_PIN0 && id < K_PIN0 + 10 && !s_busy) {
             const size_t n = strlen(s_pin);
-            if (n >= 4) break;
+            if ((int)n >= digits()) break;
             s_error[0]   = 0;
             s_pin[n]     = '0' + id - K_PIN0;
             s_pin[n + 1] = 0;
             s_pip_at[n]  = t;
-            if (n == 3) submit_pin();
+            if ((int)n == digits() - 1) submit_pin();
         }
     }
 }
@@ -588,6 +683,7 @@ void ui_touch(bool down, int x, int y)
         if (w && w->held) w->release((int)floorf((float)(s_y - first) / pitch));
         if (s_hit) {
             if (key && s_rep < 24) press(key);
+            else if (S == RIVALS && !key && wipe < 0) rival_tap(s_y);
             else if (S == CARD && s_y >= 278 && wipe < 0) go(RECENT);
         }
         s_hit = s_cov_drag = false;
@@ -650,7 +746,7 @@ static void draw_card(int id)
     char b[12];
     snprintf(b, sizeof b, "%d", s_count);
     gfx_text(HEAD16, b, 58, 30, 299, LEFT, CYAN);
-    gfx_text(BODY12, s_nhist ? s_hist[0].uid : "", 84, 122, 299, RIGHT, TEXTC);
+    gfx_text(BODY12, s_nhist && !s_codes ? s_hist[0].uid : "", 84, 122, 299, RIGHT, TEXTC);
     gfx_sprite(IMG_UP, 212, 292 + (int)lroundf(1.6f * sinf(now * .08f)));
 }
 
@@ -729,6 +825,35 @@ static void draw_pin(int id, bool live)
     if (s_error[0] || s_trouble[0]) gfx_text(BODY14, s_trouble[0] ? s_trouble : s_error, 14 + dx, 212, 104, CENTRE, RED);
 }
 
+static void draw_code(int id, bool live)
+{
+    heading(s_first ? "THE CODE YOU SEE" : "PHONE CODE", nullptr, id + 1);
+    const int dx = live ? slide(0) : 0;
+    const int shake = s_error_at < 24 ? (int)(sinf(s_error_at * 1.2f) * (24 - s_error_at) * .5f) : 0;
+    gfx_id(id + 4);
+    gfx_panel(8 + dx, 38, 224, 78);
+    gfx_text(BODY14, "FROM YOUR AUTHENTICATOR APP", 12 + dx, 216, 51, CENTRE, CYAN);
+    for (int i = 0; i < 6; i++) {
+        const bool on = i < (int)strlen(s_pin);
+        const char one[2] = { on ? s_pin[i] : '-', 0 };
+        const int  up = s_busy ? (int)lroundf(-3 * fmaxf(0, sinf(now * .25f - i * .8f))) : 0;
+        gfx_id(id + 6 + i);
+        gfx_text(HEAD28, one, 20 + i * 32 + (i > 2 ? 8 : 0) + dx + shake, 32, 78 + up, CENTRE, s_error[0] ? RED : on ? WHITE : FAINT);
+    }
+    gfx_id(id + 14);
+    if (s_error[0] || s_trouble[0]) gfx_text(BODY14, s_trouble[0] ? s_trouble : s_error, 14 + dx, 212, 104, CENTRE, RED);
+}
+
+/* Black on white, with the white edge it needs, as large as the screen has room for. */
+static void draw_picture(int id)
+{
+    heading("SCAN IT WITH THE APP", nullptr, id + 1);
+    gfx_id(id + 4);
+    gfx_rect(7, 34, 226, 226, 0xFFFF);
+    gfx_id(id + 5);
+    gfx_qr(s_qr, s_qr_serial, 7 + 20, 34 + 20, QR_SIDE, 5);
+}
+
 static void draw_session(int id, bool live)
 {
     char b[48];
@@ -762,6 +887,23 @@ static void draw_session(int id, bool live)
     copy(b, s_last[0] ? s_last : "no plays recorded");
     if (live && t < 64) b[clampi((t - 20) * 3 / 4, 0, 39)] = 0;      /* written letter by letter */
     gfx_text(BODY16, b, 18 + dx2, 204, 177, LEFT, s_last[0] ? WHITE : FAINT);
+}
+
+static void draw_cards(int id, bool live)
+{
+    char b[24];
+    const int dx = live ? slide(0) : 0, dx2 = live ? slide(2) : 0, n = s_cards < 0 ? 0 : s_cards;
+    heading("CARDS", nullptr, id + 1);
+    gfx_id(id + 4);
+    gfx_panel(8 + dx, 40, 224, 84);
+    gfx_text(HEAD20, s_name, 18 + dx, 204, 62, CENTRE, WHITE);
+    snprintf(b, sizeof b, n == 1 ? "1 CARD ADDED" : n ? "%d CARDS ADDED" : "NO OTHER CARD", n);
+    gfx_text(BODY16, b, 18 + dx, 204, 84, CENTRE, n ? CYAN : DIM);
+    gfx_text(BODY12, s_code ? "AND A PHONE CODE" : "ALL WITH THE SAME PIN", 18 + dx, 204, 106, CENTRE, DIM);
+    gfx_id(id + 12);
+    gfx_panel(8 + dx2, 136, 224, 60);
+    const char *say = s_adding && !s_cards_say[0] ? "TAP THE OTHER CARD" : s_cards_say[0] ? s_cards_say : s_sure ? s_code == 2 ? "ONLY THE PHONE CODE STAYS" : "ONLY THE FIRST CARD STAYS" : "A CARD, A PHONE, A CODE";
+    gfx_text(gfx_text_width(HEAD16, say) > 204 ? BODY14 : HEAD16, say, 18 + dx2, 204, 166, CENTRE, s_adding ? gfx_mix(rgb(0x1a6f96), rgb(0x7fe0ff), 16 + (int)(15.9f * sinf(now * .09f))) : s_cards_say[0] ? WHITE : DIM);
 }
 
 static void draw_rank(int id, bool live)
@@ -811,6 +953,30 @@ static void draw_rank(int id, bool live)
         gfx_text(HEAD16, b, x + 162, 50, y + 16, RIGHT, half ? TEXTC : YELLOW);
     }
     gfx_unclip(o);
+}
+
+static void draw_rivals(int id, bool live)
+{
+    char b[24];
+    snprintf(b, sizeof b, s_riv_full ? "%d AT MOST" : "%d OF 3", s_riv_full ? RIVAL_MOST : clampi(s_rivals, 0, RIVAL_MOST));
+    heading("RIVALS", nullptr, id + 1);
+    gfx_id(id + 2);
+    gfx_text(BODY16, b, 120, 110, 16, RIGHT, s_riv_full ? YELLOW : s_rivals > 0 ? CYAN : DIM);
+    const int dx = live ? slide(0) : 0;
+    gfx_id(id + 4);
+    gfx_panel(8 + dx, RIVAL_Y - 1, 224, RIVAL_LINES * RIVAL_H + 2);
+    if (s_players == 0) gfx_text(BODY14, "nobody else yet", 8 + dx, 224, RIVAL_Y + RIVAL_LINES * RIVAL_H / 2, CENTRE, FAINT);
+    for (int k = 0; k < RIVAL_LINES && (s_players < 0 ? !k : s_riv_page + k < s_players); k++) {
+        const auto &r = s_rival[k];
+        const int   x = 14 + dx, y = RIVAL_Y + k * RIVAL_H;
+        gfx_id(id + 10 + k * 6);
+        if (r.here && (r.is || r.at < 12)) gfx_rect(10 + dx, y + 1, 220, RIVAL_H - 2, CYAN, r.at < 12 ? 16 - r.at : 5);
+        gfx_id(id + 11 + k * 6);
+        if (k) gfx_rect(x, y, 212, 1, rgb(0x0e3148));
+        gfx_id(id + 12 + k * 6);
+        gfx_text(r.here ? HEAD20 : BODY14, r.here ? r.name : "...", x + 4, 150, y + RIVAL_H / 2, LEFT, !r.here ? FAINT : r.is ? WHITE : TEXTC);
+        if (r.here) gfx_text(BODY14, r.is ? "RIVAL" : "ADD", x + 140, 68, y + RIVAL_H / 2, RIGHT, r.is ? CYAN : DIM);
+    }
 }
 
 static void draw_search(int id, bool live)
@@ -1018,6 +1184,10 @@ static void draw(Screen s, bool live)
     case SONG: draw_song(id, live); break;
     case COVER: draw_cover(id, live); break;
     case RANK: draw_rank(id, live); break;
+    case RIVALS: draw_rivals(id, live); break;
+    case CARDS: draw_cards(id, live); break;
+    case CODE: draw_code(id, live); break;
+    case PICTURE: draw_picture(id); break;
     case SEARCH: draw_search(id, live); break;
     }
     draw_keys(s, id + 100, live);
@@ -1035,6 +1205,7 @@ void ui_frame(void)
     /* A card nobody goes on with: after a minute the next one can be read. */
     s_alone = s_down ? 0 : s_alone + 1;
     if (s_alone > 3600 && (S == PIN || S == PROMPT || S == NAME)) press(K_PINCANCEL);
+    if (s_alone > 3600 && S == CODE && !s_first) press(K_CODEBACK);
     if (s_down && s_key) {
         /* An arrow held down goes on by itself. */
         if (++s_rep >= 24 && s_rep % 6 == 0 && repeats(s_key)) press(s_key);
@@ -1045,6 +1216,7 @@ void ui_frame(void)
     s_cov_t++;
     cover_tell();
     rank_ask();
+    rivals_ask();
     s_find_at++;
     find_tell();
 
@@ -1132,8 +1304,57 @@ void ui_session(const char *name, int plays, const char *last)
     s_pin[0] = s_typed[0] = 0;
     s_in = true;
     s_finds = false;                         /* the game says so, if it has one */
+    s_cards = s_rivals = -1;
+    s_code = 0;
     ring(120, 81, GREEN);
     home();
+}
+
+void ui_cards(int added, const char *text, bool waiting)
+{
+    if (added >= 0) s_cards = added;
+    if (S != CARDS) return;
+    s_adding = s_adding && waiting;
+    copy(s_cards_say, text ? text : "");
+}
+
+void ui_rivals(int mine, int all)
+{
+    s_rivals = clampi(mine, 0, RIVAL_MOST);
+    if (all >= 0) s_players = all;
+}
+void ui_rival_row(int at, const char *who, const char *name, bool is)
+{
+    const int k = at - s_riv_page;
+    if (k < 0 || k >= RIVAL_LINES) return;
+    copy(s_rival[k].who, who);
+    copy(s_rival[k].name, name);
+    s_rival[k].is   = is;
+    s_rival[k].here = true;
+}
+
+void ui_code_on(void) { s_codes = true; }
+void ui_code_has(int code) { s_code = code; }
+void ui_code_picture(const char *uri)
+{
+    if (!s_in || (S != CARDS && S != SESSION)) return;
+    if (!qr_make(uri, s_qr)) { ui_code_say("NOT POSSIBLE"); return; }
+    s_qr_serial = (s_qr_serial + 1) & 1023;
+    go(PICTURE);
+}
+void ui_code_say(const char *s)
+{
+    if (S == CODE) ui_pin_bad(s);
+    else if (S == CARDS) copy(s_cards_say, s);
+}
+void ui_code_done(const char *s)
+{
+    s_busy = false;
+    if (S != CODE && S != PICTURE) return;
+    s_pin[0] = s_error[0] = 0;
+    s_sure = false;
+    copy(s_cards_say, s);
+    go(CARDS);
 }
 
 void ui_last(const char *last) { copy(s_last, last); }
@@ -1157,7 +1378,10 @@ void ui_signed_out(void)
     s_rank_up = false;
     s_finds = false;
     s_end = s_find_new = -1;
-    if (S == RANK || S == SEARCH) go(CARD);
+    s_cards = s_rivals = -1;
+    s_code = 0;
+    s_adding = s_busy = false;
+    if (S == RANK || S == RIVALS || S == SEARCH || S == CARDS || S == CODE || S == PICTURE) go(CARD);
     if (s_playing && S == SONG) return;      /* the song goes on, and its covers */
     s_through_was[0] = s_through_was[1] = 0;
     s_combo = false;

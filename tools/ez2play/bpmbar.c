@@ -159,6 +159,29 @@ static void follow(const char *path, ez2_mode mode)
     }
 }
 
+/* The slowest and the fastest of a chart's tempo, `lo` 0 where there is one: for the songs the
+ * game's table, which has them for its own, does not know. 0 = not read yet. */
+int bpmbar_range(const char *path, float *lo, float *hi)
+{
+    const char *s = strrchr(path, '/');
+    int i;
+
+    if (!s || strncmp(B.path, path, (size_t)(s - path + 1)) != 0)
+        return 0;
+    *lo = *hi = 0.0f;
+    for (i = 0; i < B.line.n; i++) {
+        const float b = B.line.seg[i].bpm > 999.0f ? 999.0f : B.line.seg[i].bpm;
+
+        if (b < 1.0f)                   /* a stop */
+            continue;
+        if (*hi == 0.0f || b > *hi) *hi = b;
+        if (*lo == 0.0f || b < *lo) *lo = b;
+    }
+    if (*hi - *lo < 0.01f)
+        *lo = 0.0f;
+    return *hi > 0.0f;
+}
+
 static unsigned colour(float bpm)
 {
     const float m = B.line.top[0].bpm;

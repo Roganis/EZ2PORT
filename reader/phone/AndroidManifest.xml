@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later. Part of EZ2PORT. See ../../LICENSE. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ez2port.card">
+    <uses-permission android:name="android.permission.NFC" />
+    <uses-feature android:name="android.hardware.nfc.hce" android:required="true" />
+    <!-- The card goes with the phone's own backup, and so to the next phone. -->
+    <application android:label="@string/app" android:icon="@drawable/icon" android:allowBackup="true"
+        android:fullBackupContent="true" android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".Tap" android:exported="true" android:permission="android.permission.BIND_NFC_SERVICE">
+            <intent-filter>
+                <action android:name="android.nfc.cardemulation.action.HOST_APDU_SERVICE" />
+            </intent-filter>
+            <meta-data android:name="android.nfc.cardemulation.host_apdu_service" android:resource="@xml/card" />
+        </service>
+    </application>
+</manifest>

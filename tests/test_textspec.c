@@ -96,6 +96,20 @@ int main(void)
           "base = pack+clean: over the art, and the pack copy is cleaned too, twin included");
     check(!ez2_textspec_clean_pack("system/Demo/plate.bmp"), "a plain plate cleans no pack copy");
     {
+        /* an icon's shadow right beside the words: the mask's ground is white,
+         * and that is what the words leave (a black box behind the hint) */
+        static unsigned char m[64 * 16 * 4];
+        int i, white = 1;
+
+        memset(m, 255, sizeof m);
+        for (i = 0; i < 64 * 16; i++)
+            if (i % 64 < 4 || (i % 64 > 8 && i % 64 < 30)) m[i * 4] = m[i * 4 + 1] = m[i * 4 + 2] = 0;
+        ez2_textspec_clean("system/Demo/lifted_m.abm", m, 64, 16, 64, 16);
+        for (i = 4; i <= 40; i++)
+            white &= m[(7 * 64 + i) * 4] == 255;
+        check(white && !m[(7 * 64 + 2) * 4], "a mask cleaned beside an icon is white, and the icon stays");
+    }
+    {
         /* a DARK mask twin carries no words: the words would be a shadow the
          * game never drew (the V-ranking name panel, TEXT.md section 9) */
         unsigned char *base = (unsigned char *)malloc(64 * 16 * 4), *over;

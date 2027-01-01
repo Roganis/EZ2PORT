@@ -28,6 +28,33 @@
  *                            "pin":"9f…","plays":12,"opts":{…},"skins":{…}}
  *                     @CMD {"cmd":"player","uid":"048A2B…"}     nobody knows it
  *   reader -> host    @NFC {"ev":"player", the same}
+ *
+ * A player can have several cards. The game knows them: one that was added is answered
+ * with its player's own number in `uid`, and itself in `card`. Adding one:
+ *
+ *   reader -> host    @NFC {"ev":"link","uid":"048A2B…","card":"E201…"}
+ *                     @NFC {"ev":"link","uid":"048A2B…","drop":1}         all those added
+ *   host   -> reader  @CMD {"cmd":"link","n":1,"text":"CARD ADDED"}
+ *
+ * Rivals are players whose scores the game shows beside one's own. The game has the
+ * list, by name; no card's number is in it:
+ *
+ *   host   -> reader  @CMD {"cmd":"rivals","mine":2,"n":-1}      at the sign-in, and after a change
+ *   reader -> host    @NFC {"ev":"rivals","uid":"048A2B…","at":0}   who is there? five at a time
+ *   host   -> reader  @CMD {"cmd":"rivals","mine":2,"n":17}, and for each
+ *                     @CMD {"cmd":"rivalrow","at":0,"who":"07e0f6…","name":"KIKI","is":1}
+ *   reader -> host    @NFC {"ev":"rival","uid":"048A2B…","who":"07e0f6…","on":1}   three at most
+ *
+ * A phone code is a login by the six digits of an authenticator app. The game has the
+ * secrets and the time; here is only the picture, and the keys:
+ *
+ *   host   -> reader  @CMD {"cmd":"totp","on":"1"}                 it has them
+ *   reader -> host    @NFC {"ev":"code","code":"123456"}           let me in
+ *   host   -> reader  a `player`, and  @CMD {"cmd":"totp","enter":"048A2B…"}
+ *   reader -> host    @NFC {"ev":"totp","uid":"048A2B…","new":1}   signed in: I want one
+ *   host   -> reader  @CMD {"cmd":"totp","uri":"otpauth://…"}
+ *   reader -> host    @NFC {"ev":"totp","uid":"048A2B…","code":"123456"}
+ *   host   -> reader  @CMD {"cmd":"totp","done":"PHONE CODE READY"}, or "text": what was wrong
  */
 #pragma once
 
@@ -65,6 +92,10 @@ typedef enum {
     LINK_CMD_SEARCHROW,    /* what one of its rows says */
     LINK_CMD_PLAYER,       /* a player as the game has them, or a card nobody knows */
     LINK_CMD_PLAYERS,      /* say all there are here */
+    LINK_CMD_LINK,         /* how many cards the player added, and what came of the last change */
+    LINK_CMD_RIVALS,       /* how many rivals the player has, and how many players there are */
+    LINK_CMD_RIVALROW,     /* one of those */
+    LINK_CMD_TOTP,         /* the phone code: one of `on`, `uri`, `text`, `done`, `enter` */
     LINK_CMD_FAMILY,       /* which mode family, for the auto-assist labels */
 } link_cmd_t;
 
@@ -89,8 +120,16 @@ typedef struct {
     int32_t            search[6]; /* SEARCH: songs (-1 = no mode is chosen), something is asked for;
                                      SEARCHROW, from the third: which, a range's two ends, its last place */
     const profile_info_t *player; /* PLAYER, or NULL when the uid was not one; `skins` with it */
+    uint8_t            card[10];  /* PLAYER: the card that was tapped, where its player added it */
+    uint8_t            card_size;
     bool               known;     /* PLAYER: there is more to it than the uid */
-    int32_t            n;         /* GREEN                                  */
+    const char        *who, *name;/* RIVALROW: the game's name for the player's files, and theirs */
+    int32_t            rival[4];  /* RIVALS: mine, n (-1 = not counted); RIVALROW: -, -, at, is */
+    int32_t            code;      /* LINK: 1 = the player has a phone code, 2 = and no card */
+    const char        *on, *uri, *done;        /* TOTP: the game has them; the picture to show; it is set up */
+    uint8_t            enter[10]; /* TOTP: the code was right, and this one is in */
+    uint8_t            enter_size;
+    int32_t            n;         /* GREEN, LINK                            */
     int32_t            side;      /* SIDE: 1 or 2, 0 when it was neither    */
     int32_t            score;
     int32_t            grade;
@@ -118,6 +157,15 @@ void link_emit_signout(const char *uid_hex, const game_opts_t *opts);
 void link_emit_options(const char *uid_hex, const game_opts_t *opts, const uint8_t *skins);
 /* No card needed: the reader's own player, and its keys while a song plays. */
 void link_emit_hello(int side);
+/* The player of `uid_hex` adds a card; NULL: gives up those they added. */
+void link_emit_link(const char *uid_hex, const char *card_hex);
+/* The players to choose rivals from, from this one on; and one chosen, or no more. */
+void link_emit_rivals(const char *uid_hex, int at);
+void link_emit_rival(const char *uid_hex, const char *who, bool on);
+/* A phone code typed by whoever wants to sign in. */
+void link_emit_code(const char *digits);
+/* Signed in: the first code of a new secret, or NULL: a new secret, please. */
+void link_emit_totp(const char *uid_hex, const char *digits);
 void link_emit_rank(int at);                /* the songs from this one on */
 void link_emit_search(int what, int a, int b);      /* as in ui.h */
 void link_emit_cover(const int *eight);     /* as in the payload */

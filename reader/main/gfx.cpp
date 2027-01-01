@@ -20,7 +20,7 @@
 #define BUDGET  37000                        /* pixels a picture; the wire has 41700 */
 #define WINDOW  65                           /* what opening a window costs, in pixels */
 
-enum Op : uint8_t { SPRITE, WIDE, TEXT, RECT, PANEL, BAND, RING, RECORD };
+enum Op : uint8_t { SPRITE, WIDE, TEXT, RECT, PANEL, BAND, RING, RECORD, QR };
 
 struct Cmd {
     uint16_t    id;
@@ -198,6 +198,11 @@ void gfx_rect(int x, int y, int w, int h, uint16_t col, int a)
 {
     if (Cmd *c = ADD(RECT, x, y, w, h, a)) c->c = col;
 }
+void gfx_qr(const uint64_t *rows, int serial, int x, int y, int side, int scale)
+{
+    if (Cmd *c = ADD(QR, x, y, side * scale, side * scale, 32)) { c->p = rows; c->s = serial; c->c = scale; }
+}
+
 void gfx_panel(int x, int y, int w, int h) { ADD(PANEL, x, y, w, h, 32); }
 void gfx_band(int x, int y, int w, int h) { ADD(BAND, x, y, w, h, 32); }
 void gfx_ring(int x, int y, int r, int thick, uint16_t col, int a)
@@ -303,6 +308,11 @@ static void IRAM_ATTR draw_row(const Cmd &c, int y, int x0, int x1, uint16_t *o)
             float dx = x0 + i - cx, d = fabsf(sqrtf(dx * dx + dy * dy) - (r - c.s * .5f)) - c.s * .5f;
             if (d < 1) o[i] = mix(o[i], c.c, d <= 0 ? a : (int)((1 - d) * a));
         }
+        return;
+    }
+    case QR: {
+        const uint64_t bits = ((const uint64_t *)c.p)[row / c.c];
+        for (int i = 0, x = x0 - c.x; i < n; i++, x++) if (bits >> (x / c.c) & 1) o[i] = 0;
         return;
     }
     case RECORD:

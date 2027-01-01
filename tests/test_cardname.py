@@ -6,7 +6,7 @@ Part of the EZ2DECOMP port. See ../LICENSE.
 
     tests/test_cardname.py EZ2PLAY SCRATCH [SHOT.bmp]
 
-  * a score that places goes under the card's name, with no name entry;
+  * a score that places goes under the card's name, with no name entry, and its letter is kept;
   * a card with no name yet, and a player with no card, are asked;
   * a course still shows its ranking, the card's name in the total's row.
 
@@ -74,6 +74,8 @@ def main():
             out = (e.stdout or b"").decode(errors="replace") + "\n(timed out)"
         song, board = find(links, "sound/rank_StreetMix_%s.bin" % SONG), find(links, "system/ranking/ranking_5RadioMix_%s.bin" % COURSE)
         raw = [open(p, "rb").read() if p else b"" for p in (song, board)]
+        letters = os.path.join(d, "ez2port", "rankgrades.txt")
+        out += "\nletters: %s" % (open(letters).read().split() if os.path.exists(letters) else "none")
         shutil.rmtree(links, ignore_errors=True)
         return re.findall(r"screen: (\S+)", out), [r[:8].decode("latin1").strip() for r in raw], raw, out
 
@@ -88,6 +90,7 @@ def main():
     s, names, _, text = out["card"]
     check("signed in" in text and "result" in s and "name" not in s and "modeintro" in s, "a card's player is not asked for a name", (s, text[-300:]))
     check(names[0] == "MARINA", "and the score is under the card's", names)
+    check(re.search(r"letters: .*'StreetMix', '\d', '%d', '\d+', '%s'\]" % (struct.unpack_from("<i", out["card"][2][0], 40)[0], SONG), text), "with its letter", text[-200:])
     s, _, _, text = out["new"]
     check("signed in" in text and "name" in s, "a card with no name yet gets one", s)
     check("name" in out["none"][0], "without a card it is asked, as before", out["none"][0])

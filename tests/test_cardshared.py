@@ -11,17 +11,29 @@ Part of the EZ2DECOMP port. See ../LICENSE.
   * and in a song, where a list that comes is asked for again afterwards;
   * a sign-in is known to the other reader at once, and so are options changed there;
   * a reader that missed the answer is put right at the sign-in;
+  * a player can add another card, which is then theirs on both readers, and give it up;
+  * a phone code is set up by who is in, and is then a login on both readers, in a song
+    too; a wrong one is not, and after five the reader has to wait;
+  * a player chooses rivals among the others, three at most, and is told no card's number;
   * one player's song is on their own reader: the other one hears nothing of it and
     changes nothing, unless it is the only one or has the player's card.
 
 It needs the game (EZ2_ROOT and EZ2_EXE) and skips without it.
 """
-import glob, hashlib, json, os, pty, shutil, subprocess, sys, threading, time, tty
+import base64, glob, hashlib, hmac, json, re, struct, os, pty, shutil, subprocess, sys, threading, time, tty
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_course import check, FAILED
 
+def app(secret, off=0):
+    """What an authenticator app shows, `off` seconds from now."""
+    h = hmac.new(base64.b32decode(secret), struct.pack(">Q", int(time.time() + off) // 30), hashlib.sha1).digest()
+    at = h[19] & 15
+    return "%06d" % ((struct.unpack(">I", h[at:at + 4])[0] & 0x7fffffff) % 1000000)
+
+
+SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
 PIN = "00112233445566778899aabbccddeeff"
 
 
@@ -132,14 +144,112 @@ def main():
             g.kill()
             g.wait()
 
+    def added():
+        a, b = Reader(1, [player("AA010203", "ALICE", 3)]), Reader(2, [player("BB010203", "BOB", 2)])
+        g, cards = start("added", [a, b], ["--start", "title"])
+        phone = "E2010203040506FF"
+
+        def link(x, **e):
+            n = len(x.heard)
+            x.say(ev="link", uid="AA010203", **e)
+            m = x.until(lambda m: m["cmd"] == "link", n, 5.0)
+            return m and (m["n"], m["text"])
+        try:
+            r = {"files": kept(cards, 2)}
+            r["out"] = link(a, card=phone)              # nobody is in: nobody can add one
+            a.say(ev="signin", **player("AA010203", "ALICE", 4))
+            r["told"] = a.until(lambda m: m["cmd"] == "link")
+            r["links"] = [link(a, card=phone), link(a, card=phone), link(a, card="AA010203"), link(a, card="BB010203"), link(a, card="no card")]
+            r["more"] = [link(a, card="C%d010203" % k) for k in range(4)]
+            r["phone"], _ = b.tap(phone)
+            r["old"] = len(glob.glob(cards + "/*.ini"))
+            b.say(ev="player", **player(phone, "PHONE", 9))         # a profile from before, on the other reader
+            time.sleep(0.5)
+            r["old"] = (r["old"], len(glob.glob(cards + "/*.ini")), len(glob.glob(cards + "/*.card")))
+            r["gone"] = link(a, drop=1)
+            r["nobody"], _ = b.tap(phone)
+            r["left"] = len(glob.glob(cards + "/*.card"))
+            return r
+        finally:
+            g.kill()
+            g.wait()
+
+    def codes():
+        a, b = Reader(1, [player("AA010203", "ALICE", 3)]), Reader(2, [])
+        g, cards = start("codes", [a, b], ["--start", "title"], ("BB010203", "Name = BOB\nReaderPlays = 2\nReaderName = BOB\nReaderPin = %s\nPhoneCode = BB010203 %s 0\n" % (PIN, SECRET)))
+
+        def say(x, what, **e):
+            n = len(x.heard)
+            x.say(**e)
+            m = x.until(lambda m: m["cmd"] == "totp", n, 5.0)
+            return m and m.get(what)
+        try:
+            r = {"files": kept(cards, 2), "on": a.until(lambda m: m["cmd"] == "totp")}
+            r["bob"] = say(a, "enter", ev="code", code=app(SECRET))         # out of the file
+            r["out"] = say(a, "uri", ev="totp", uid="AA010203", new=1)
+            a.say(ev="signin", **player("AA010203", "ALICE", 4))
+            uri = say(a, "uri", ev="totp", uid="AA010203", new=1)
+            secret = re.match(r"otpauth://totp/EZ2PORT:ALICE\?secret=([A-Z2-7]{32})&issuer=EZ2PORT$", uri or "")
+            if not secret:
+                return dict(r, uri=uri)
+            secret = secret.group(1)
+            r["before"] = say(b, "text", ev="code", code=app(secret))
+            r["done"] = say(a, "done", ev="totp", uid="AA010203", code=app(secret))
+            r["link"] = a.until(lambda m: m["cmd"] == "link" and m["code"] == 1, 0, 5.0)
+            n = len(b.heard)
+            r["alice"] = say(b, "enter", ev="code", code=app(secret))
+            r["who"] = b.until(lambda m: m["cmd"] == "player", n, 5.0)
+            bad = "%06d" % ((int(app(secret)) + 1) % 1000000)
+            r["wrong"] = [say(b, "text", ev="code", code=bad) for _ in range(5)] + [say(b, "enter", ev="code", code=app(secret))]
+            return r
+        finally:
+            g.kill()
+            g.wait()
+
+    def rivals():
+        names = ["ALICE", "BOB", "CARL", "DORA", "EMIL", "FAY", "GUS"]
+        a = Reader(1, [player("%02X010203" % (0xA0 + i), n, 1) for i, n in enumerate(names)])
+        g, cards = start("rivals", [a], ["--start", "title"])
+        ids = {n: hashlib.sha256(("%02X010203" % (0xA0 + i)).encode()).hexdigest()[:16] for i, n in enumerate(names)}
+        ini = os.path.join(cards, ids["ALICE"] + ".ini")
+
+        def page(at):
+            n = len(a.heard)
+            a.say(ev="rivals", uid="A0010203", at=at)
+            a.until(lambda m: m["cmd"] == "rivalrow" and m["at"] == min(at + 4, 5), n, 5.0)
+            return [m for m in a.heard[n:] if m["cmd"] in ("rivals", "rivalrow")]
+
+        def choose(name, on):
+            n = len(a.heard)
+            a.say(ev="rival", uid="A0010203", who=ids[name], on=on)
+            m = a.until(lambda m: m["cmd"] == "rivals", n, 5.0)
+            return m and m["mine"]
+        try:
+            r = {"files": kept(cards, 7)}
+            a.say(ev="signin", **player("A0010203", "ALICE", 4))
+            r["in"] = a.until(lambda m: m["cmd"] == "rivals")
+            r["first"], r["second"] = page(0), page(5)
+            r["chosen"] = [choose(n, 1) for n in ("BOB", "GUS", "ALICE", "BOB", "DORA", "EMIL")]
+            r["left"] = choose("BOB", 0)
+            r["marked"] = [m["name"] for m in page(0) + page(5) if m.get("is")]
+            r["file"] = [l.split()[-1] for l in open(ini) if l.startswith("Rival")] == [ids["GUS"], ids["DORA"]]
+            r["told"] = any("010203" in json.dumps(m) for m in a.heard if m["cmd"].startswith("rival"))
+            return r
+        finally:
+            g.kill()
+            g.wait()
+
     def song():
-        a = Reader(1, [player("AA01", "ALICE", 3)])
+        a = Reader(1, [player("AA010203", "ALICE", 3)])
         g, cards = start("song", [a], ["--select", "--mode", "StreetMix", "--song", "delight", "--auto"],
-                         ("AA01", "Name = ALICE\nReaderPlays = 3\nReaderName = ALICE\nReaderPin = %s\n" % PIN))
+                         ("AA010203", "Name = ALICE\nReaderPlays = 3\nReaderName = ALICE\nReaderPin = %s\nPhoneCode = AA010203 %s 0\n" % (PIN, SECRET)))
         try:
             r = {"files": 0, "song": a.until(lambda m: m["cmd"] == "speed" and m["pct"] > 0, 0, 60.0)}
             r["files"] = kept(cards, 1)
-            r["alice"], r["took"] = a.tap("AA01")
+            r["alice"], r["took"] = a.tap("AA010203")
+            n = len(a.heard)
+            a.say(ev="code", code=app(SECRET))
+            r["code"] = a.until(lambda m: m["cmd"] == "totp" and "enter" in m, n, 5.0)
             n = len(a.heard)
             a.say(ev="player", **player("DD01", "DORA", 1))
             time.sleep(0.5)
@@ -175,8 +285,8 @@ def main():
             g.kill()
             g.wait()
 
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        m, s, both, one, theirs = [f.result() for f in (pool.submit(menus), pool.submit(song), pool.submit(alone, "both", (1, 2)),
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        m, riv, s, more, code, both, one, theirs = [f.result() for f in (pool.submit(menus), pool.submit(rivals), pool.submit(song), pool.submit(added), pool.submit(codes), pool.submit(alone, "both", (1, 2)),
                                                         pool.submit(alone, "one", (2,)), pool.submit(alone, "theirs", (1, 2), 2))]
     who = lambda p: p and (p.get("name"), p.get("plays"), p.get("pin"))
     check(m["files"] == 2, "the players the readers had are in the game", m["files"])
@@ -191,6 +301,27 @@ def main():
     check(who(m["still"]) == ("ALICE", 3, PIN) and m["still"]["opts"]["NoteSkin"] == 4, "...and changes nothing", m["still"])
     check(s["song"] and s["files"] == 1 and who(s["alice"]) == ("ALICE", 3, PIN) and s["took"] < 1.0, "in a song a card is answered too", s)
     check(s["not now"] == 1 and not s["asked"], "...and no file is written", s)
+    check(more["files"] == 2 and more["out"] is None and more["told"] == {"cmd": "link", "n": 0, "code": 0}, "cards are added by who is in", more)
+    check(more["links"] == [(1, "CARD ADDED"), (1, "YOURS ALREADY"), (1, "YOURS ALREADY"), (1, "IT HAS A PROFILE ALREADY"), None],
+          "a card that is free is, and no other", more["links"])
+    check([x and x[0] for x in more["more"]] == [2, 3, 4, 4] and more["more"][3][1] == "NO ROOM FOR MORE", "four at most", more["more"])
+    check(who(more["phone"]) == ("ALICE", 4, PIN) and (more["phone"]["uid"], more["phone"]["card"]) == ("AA010203", "E2010203040506FF"),
+          "the added one is the same player on the other reader", more["phone"])
+    check(more["old"] == (2, 2, 4), "...and never another one", more["old"])
+    check(more["gone"] == (0, "REMOVED") and more["nobody"] == {"cmd": "player", "uid": "E2010203040506FF"} and more["left"] == 0,
+          "given up, it is nobody's", (more["gone"], more["nobody"], more["left"]))
+    check(s["code"] and s["code"]["enter"] == "AA010203", "a phone code is a login in a song", s["code"])
+    check(code["on"] == {"cmd": "totp", "on": "1"} and code["bob"] == "BB010203", "and on a menu, by the file alone", code)
+    check(code["out"] is None and code.get("before") == "WRONG CODE" and code.get("done") == "PHONE CODE READY" and code["link"],
+          "set up by who is in, and nothing before its first code", code)
+    check(code.get("alice") == "AA010203" and who(code["who"]) == ("ALICE", 4, PIN), "then the player's on the other reader", code)
+    check(code.get("wrong") and code["wrong"][4] == "WAIT A MINUTE" and "WAIT A MINUTE" not in code["wrong"][:4] and code["wrong"][5] is None, "five wrong ones, and it waits", code.get("wrong"))
+    check(riv["in"] == {"cmd": "rivals", "mine": 0, "n": -1}, "a player who signs in is told of the rivals", riv)
+    check([m.get("name") for m in riv["first"]] == [None, "BOB", "CARL", "DORA", "EMIL", "FAY"] and riv["first"][0]["n"] == 6 and
+          [m.get("name") for m in riv["second"]] == [None, "GUS"], "the other players, by name, five at a time", (riv["first"], riv["second"]))
+    check(riv["chosen"] == [1, 2, 2, 2, 3, 3] and riv["left"] == 2, "three at most, each once, and not oneself", riv)
+    check(riv["marked"] == ["DORA", "GUS"] and riv["file"], "they are in the player's file", riv)
+    check(not riv["told"], "and no card's number is told", riv)
     only = lambda k: {"song": [k], "moved": [(k, "speed"), (k, "green")]}
     check(both == only(1), "one player's song is on their reader alone, and the other one's keys are nothing", both)
     check(one == only(2), "...on the only one there is, whichever side it says", one)

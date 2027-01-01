@@ -23,7 +23,7 @@ static const char *TAG = "link";
 #define EVENT_PREFIX  "@NFC "
 #define CMD_PREFIX    "@CMD "
 #undef  LINE_MAX
-#define LINE_MAX      640                /* a whole player */
+#define LINE_MAX      720                /* a whole player */
 
 static link_cmd_cb_t s_on_command;
 static bool          s_host_seen;
@@ -276,6 +276,69 @@ void link_emit_search(int what, int a, int b)
     }
     emit(o);
 }
+void link_emit_link(const char *uid_hex, const char *card_hex)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o) {
+        return;
+    }
+    cJSON_AddStringToObject(o, "ev", "link");
+    cJSON_AddStringToObject(o, "uid", uid_hex);
+    if (card_hex) {
+        cJSON_AddStringToObject(o, "card", card_hex);
+    } else {
+        cJSON_AddNumberToObject(o, "drop", 1);
+    }
+    emit(o);
+}
+void link_emit_rivals(const char *uid_hex, int at)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o) {
+        return;
+    }
+    cJSON_AddStringToObject(o, "ev", "rivals");
+    cJSON_AddStringToObject(o, "uid", uid_hex);
+    cJSON_AddNumberToObject(o, "at", at);
+    emit(o);
+}
+void link_emit_rival(const char *uid_hex, const char *who, bool on)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o) {
+        return;
+    }
+    cJSON_AddStringToObject(o, "ev", "rival");
+    cJSON_AddStringToObject(o, "uid", uid_hex);
+    cJSON_AddStringToObject(o, "who", who);
+    cJSON_AddNumberToObject(o, "on", on);
+    emit(o);
+}
+void link_emit_code(const char *digits)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o) {
+        return;
+    }
+    cJSON_AddStringToObject(o, "ev", "code");
+    cJSON_AddStringToObject(o, "code", digits);
+    emit(o);
+}
+void link_emit_totp(const char *uid_hex, const char *digits)
+{
+    cJSON *o = cJSON_CreateObject();
+    if (!o) {
+        return;
+    }
+    cJSON_AddStringToObject(o, "ev", "totp");
+    cJSON_AddStringToObject(o, "uid", uid_hex);
+    if (digits) {
+        cJSON_AddStringToObject(o, "code", digits);
+    } else {
+        cJSON_AddNumberToObject(o, "new", 1);
+    }
+    emit(o);
+}
 void link_emit_rank(int at) { emit_number("rank", "at", at); }
 
 static const char *const RANK_KEYS[7] = { "pts", "tier", "pct", "next", "plus", "rows", "hot" };
@@ -329,6 +392,10 @@ static link_cmd_t parse_cmd(const char *name)
     if (strcmp(name, "searchrow") == 0) return LINK_CMD_SEARCHROW;
     if (strcmp(name, "player")   == 0) return LINK_CMD_PLAYER;
     if (strcmp(name, "players")  == 0) return LINK_CMD_PLAYERS;
+    if (strcmp(name, "link")     == 0) return LINK_CMD_LINK;
+    if (strcmp(name, "rivals")   == 0) return LINK_CMD_RIVALS;
+    if (strcmp(name, "rivalrow") == 0) return LINK_CMD_RIVALROW;
+    if (strcmp(name, "totp")     == 0) return LINK_CMD_TOTP;
     if (strcmp(name, "family")   == 0) return LINK_CMD_FAMILY;
     return LINK_CMD_UNKNOWN;
 }
@@ -384,6 +451,21 @@ static void handle_line(char *line)
         }
 
         const link_cmd_t what = parse_cmd(cmd->valuestring);
+        p.who  = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "who"));
+        p.name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "name"));
+        for (int i = 0; i < 4; i++) {
+            static const char *const RIVAL_KEYS[4] = { "mine", "n", "at", "is" };
+            const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, RIVAL_KEYS[i]);
+            p.rival[i] = cJSON_IsNumber(v) ? v->valueint : 0;
+        }
+        p.on   = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "on"));
+        p.uri  = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "uri"));
+        p.done = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "done"));
+        p.enter_size = read_hex(cJSON_GetObjectItemCaseSensitive(root, "enter"), p.enter, sizeof p.enter);
+        {
+            const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, "code");
+            p.code = cJSON_IsNumber(v) ? v->valueint : 0;
+        }
         for (int i = 0; i < 7; i++) {
             const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, (what == LINK_CMD_RANKROW ? ROW_KEYS : RANK_KEYS)[i]);
             p.rank[i] = cJSON_IsNumber(v) ? v->valueint : 0;
@@ -396,7 +478,8 @@ static void handle_line(char *line)
 
         profile_info_t player;
         if (what == LINK_CMD_PLAYER && read_player(root, p.opts, &player, &p.known)) {
-            p.player = &player;
+            p.player    = &player;
+            p.card_size = read_hex(cJSON_GetObjectItemCaseSensitive(root, "card"), p.card, sizeof p.card);
         }
 
         s_host_seen = true;

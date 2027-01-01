@@ -23,6 +23,18 @@
  * A reader is asked once for all it has (`players`), for those from before this.
  * Since version 8 of the reader's program; an older one goes on by itself.
  *
+ * SEVERAL CARDS, ONE PLAYER. Signed in, a player can add another card, or the phone,
+ * on the reader (`link`). It opens the player of the card the profile was made with,
+ * whose number goes on being the player's: the PIN, the file and the scores hang on it.
+ * The player's file lists the added ones (`also`), and each has a small file of its own,
+ * `cards/<hash>.card`, with that number in it; one the player does not list is void.
+ * Since version 9 of the reader's program.
+ *
+ * A PHONE CODE (totp.h) is a login with no card at all: six digits typed on the
+ * reader, which say who it is as well. The secret is the player's, in their file, and
+ * is set up signed in, by a picture (`totp`) that an authenticator app reads. A
+ * player who never had a card has a number made up by the reader, E3 and chance.
+ *
  * NOT KEPT FROM PLAY: the note order and the auto assist, which change what a
  * score is worth and are easily forgotten on. Picked on the reader's own screen
  * they are applied; the game never writes them there. */
@@ -37,6 +49,7 @@
 #include "skill.h"
 #include "songdb.h"
 #include "songsearch.h"
+#include "totp.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,6 +61,10 @@ extern "C" {
 
 /* The fourteen option words, by the enum below. */
 #define EZ2_CARD_OPTWORDS 14
+#define EZ2_CARD_ALSO 4             /* cards a player can add to their own */
+#define EZ2_CARD_RIVALS 3           /* players whose scores are shown beside one's own */
+#define EZ2_CARD_ID 16              /* what names a player's files, in hex: ez2_card_leaf without its .ini */
+#define EZ2_CARD_UID 20             /* the longest number, in hex */
 #define EZ2_CARD_PIN 32             /* the hash, in hex */
 
 typedef struct ez2_card_reader {
@@ -82,9 +99,18 @@ typedef struct ez2_card {
     int  search_on;                 /* its songs are in the player's tab: what they played last is, else */
     int  stages;                    /* played, for the record */
     ez2_card_reader reader;         /* what a reader has to know of its player */
+    char also[EZ2_CARD_ALSO][EZ2_CARD_UID + 1];     /* the cards added, "" after the last */
+    char rival[EZ2_CARD_RIVALS][EZ2_CARD_ID + 1];   /* "" after the last */
+    char code_uid[EZ2_CARD_UID + 1];            /* the player's own number, as the phone code alone does not say it; "" = no code */
+    char code_secret[EZ2_TOTP_SECRET + 1];
+    int  code_skew;                 /* how far this PC's clock is off, in the code's steps */
 } ez2_card;
 
 void ez2_card_defaults(ez2_card *c);
+/* A card's number as `also` has it: hex, in capitals. 0 = not one. */
+int  ez2_card_uid(const char *from, char out[EZ2_CARD_UID + 1]);
+/* Which of `also` it is, -1 = none. */
+int  ez2_card_also(const ez2_card *c, const char *uid);
 /* A song was played: it is the first of the mode's `recent`. */
 void ez2_card_played(ez2_card *c, ez2_mode m, const char *key);
 
@@ -140,12 +166,19 @@ enum { EZ2_CARD_NONE = 0, EZ2_CARD_SIGNIN, EZ2_CARD_OPTIONS, EZ2_CARD_SIGNOUT,
        EZ2_CARD_SEARCH,             /* its search page; no card */
        EZ2_CARD_UPDATE,             /* the reader's own program is being replaced */
        EZ2_CARD_PLAYER,             /* one of the players it has, when asked for them */
+       EZ2_CARD_LINK,               /* the player adds `card`, or with none of it gives up those added */
+       EZ2_CARD_RIVALLIST,          /* the players there are, from `at` on */
+       EZ2_CARD_RIVAL,              /* `card`, an EZ2_CARD_ID, is one of this player's rivals (`show`), or no more */
+       EZ2_CARD_TOTP,               /* the player sets up a phone code, or types the first one */
+       EZ2_CARD_CODE,               /* nobody yet: the `code` of whoever wants to sign in */
        EZ2_CARD_TAP };              /* any card at all, before anybody signs in */
 
 typedef struct ez2_card_event {
     int  what;                      /* EZ2_CARD_* */
     char uid[64];
     char name[32];                  /* as the reader has it */
+    char card[EZ2_CARD_UID + 1];    /* LINK */
+    char code[7];                   /* CODE, TOTP: "" there = a new secret is wanted */
     int  plays;                     /* SIGNIN, PLAYER, TAP: -1 = not said */
     int  has_pin;                   /* SIGNIN, PLAYER: `pin` was in it: a reader that shares its players */
     char pin[EZ2_CARD_PIN + 1];
@@ -168,6 +201,9 @@ typedef struct ez2_card_event {
  * `{"ev":"speed","step":-25}`, `{"ev":"cover","on":1,"skin":2,"at":30,
  * "lon":1,"lskin":0,"lat":20,"combo":40,"judge":0}`, the three from `lon` the lift's,
  * `{"ev":"search","at":0,"lo":11,"hi":14}`, `{"ev":"search","at":2,"step":1}`,
+ * `{"ev":"link","uid":..,"card":..}`, `{"ev":"link","uid":..,"drop":1}`,
+ * `{"ev":"totp","uid":..,"new":1}`, `{"ev":"totp","uid":..,"code":"123456"}`, `{"ev":"code","code":"123456"}`,
+ * `{"ev":"rivals","uid":..,"at":0}`, `{"ev":"rival","uid":..,"who":..,"on":1}`,
  * `{"ev":"search","show":1}`, `{"ev":"search","clear":1}`, and ez2reader's own
  * `{"ev":"update","pct":40}`. 0 for anything else. */
 int  ez2_card_event_parse(const char *line, ez2_card_event *e);
@@ -194,8 +230,23 @@ size_t ez2_card_msg_signout(char *out, size_t n);
 size_t ez2_card_msg_side(char *out, size_t n, int side);
 /* All of a player, for a reader of version 8 on, which takes a line this long. `c` 0,
  * or with nothing of a reader's in it: nobody has made a profile with this card. */
-#define EZ2_CARD_LONG 620
-size_t ez2_card_msg_player(char *out, size_t n, const char *uid, const ez2_card *c);
+#define EZ2_CARD_LONG 660
+/* `card`: the one that was tapped, where it is one the player added; else 0. A reader
+ * before version 9 passes over that one. */
+size_t ez2_card_msg_player(char *out, size_t n, const char *uid, const char *card, const ez2_card *c);
+/* How many cards the player added, and what came of the last change; `text` 0 at a sign-in.
+ * `code`: 1 = a phone code too, 2 = and no other way in, so that it cannot go. */
+size_t ez2_card_msg_link(char *out, size_t n, int added, int code, const char *text);
+/* The rivals: how many this player has, and of how many players to choose from, -1 = not
+ * counted yet; and one of those, whose number a reader is not told. */
+size_t ez2_card_msg_rivals(char *out, size_t n, int mine, int all);
+size_t ez2_card_msg_rival_row(char *out, size_t n, int at, const char *id, const char *name, int on);
+/* The phone code. `key`: "on" = this game has it; "uri" = the picture to show; "text" = what
+ * was wrong; "done" = it is set up; "enter" = the code was right, and this one is in:
+ * their `player` went before. */
+size_t ez2_card_msg_totp(char *out, size_t n, const char *key, const char *value);
+/* What an authenticator app reads. At most 102 characters: what the reader's picture holds is 106. */
+size_t ez2_card_totp_uri(char *out, size_t n, const char *name, const char *secret);
 /* Asks for every player it has. */
 size_t ez2_card_msg_players(char *out, size_t n);
 /* Asks for that `hello`. */

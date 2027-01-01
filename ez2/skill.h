@@ -42,14 +42,24 @@ typedef struct ez2_skill_play {
     int      mode, tier;
     int      ach;                   /* 0..10000 */
     int      grade;                 /* the best rank its result had, 1 = F .. 11 = S4; 0 = from before it was kept */
+    int      score;                 /* the best score, whichever play had it; 0 = from before it was kept */
+    int      all;                   /* one of them was an ALL COMBO */
     uint64_t chart;                 /* ez2_skill_chart */
     uint64_t stamp;                 /* its files' sizes and dates when that was worked out */
     char     key[EZ2_SONGDB_KEY + 1];
 } ez2_skill_play;
 
+/* A chart that was played, and never to its end. */
+typedef struct ez2_skill_fail {
+    int  mode, tier;
+    char key[EZ2_SONGDB_KEY + 1];
+} ez2_skill_fail;
+
 typedef struct ez2_skill_book {
     int             n, cap;
     ez2_skill_play *p;
+    int             nfail, capfail;
+    ez2_skill_fail *fail;
     int             mode;                       /* the one played last; -1 = none */
     int             pts[EZ2_MODE_COUNT];        /* as last worked out, for the sign-in */
     int             max[EZ2_MODE_COUNT];
@@ -64,6 +74,8 @@ int  ez2_skill_save(const char *path, const ez2_skill_book *b);
 /* The key modes. EZ2CATCH and CV2Mix score by other rules, the radio modes play
  * the others' charts in courses. */
 int  ez2_skill_mode(ez2_mode m);
+/* Those whose plays are kept: EZ2CATCH's too, for the score and the letter alone. */
+int  ez2_skill_kept(ez2_mode m);
 
 int  ez2_skill_ach(double rate, long max_combo, long notes);
 /* In tenths of a point, as every number of points here. */
@@ -74,8 +86,12 @@ int  ez2_skill_points(int level, int ach);
 uint64_t ez2_skill_chart(const ez2_chart *c, ez2_mode m, const ez2_song_ini *ini);
 
 /* A play in: 1 when the book changed. The better one stands, unless the chart is
- * another now: then the new one does. The best grade is kept by itself. */
+ * another now: then the new one does. The best grade is kept by itself, and the best score. */
 int  ez2_skill_put(ez2_skill_book *b, const ez2_skill_play *p);
+/* A stage of it was lost. 1 = the book is another one now: a chart that was cleared is not in it. */
+int  ez2_skill_lost(ez2_skill_book *b, ez2_mode m, const char *key, int tier);
+/* The play of a chart, 0 for none. */
+const ez2_skill_play *ez2_skill_find(const ez2_skill_book *b, ez2_mode m, const char *key, int tier);
 void ez2_skill_drop(ez2_skill_book *b, int i);
 
 typedef struct ez2_skill_row {

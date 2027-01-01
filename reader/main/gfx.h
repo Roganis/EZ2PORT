@@ -43,6 +43,7 @@ void gfx_text(const Font &f, const char *s, int x, int w, int mid, Align al, uin
 int  gfx_text_width(const Font &f, const char *s);
 void gfx_rect(int x, int y, int w, int h, uint16_t c, int a32 = 32);
 void gfx_panel(int x, int y, int w, int h);
+void gfx_qr(const uint64_t *rows, int serial, int x, int y, int side, int scale);      /* black modules; another picture has another `serial` */
 void gfx_band(int x, int y, int w, int h);
 void gfx_ring(int x, int y, int r, int thick, uint16_t c, int a32);
 void gfx_record(int x, int y, int turn);     /* the player's record, 92 across, on its plate; turn 0..255 */

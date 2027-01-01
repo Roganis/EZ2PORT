@@ -93,7 +93,9 @@ add_library(ez2core STATIC
   ez2/songsearch.c
   ez2/selectcode.c
   ez2/cardprofile.c
+  ez2/totp.c
   ez2/skill.c
+  ez2/rankgrade.c
   ez2/lanecover.c
   ez2/session.c
   ez2/ranking.c
@@ -881,7 +883,7 @@ if(SDL3_FOUND)
   # is the same code; ez2play is main() calling it.
   add_library(ez2session STATIC
     tools/ez2play/main.c tools/ez2play/core.c tools/ez2play/play.c
-    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/demo.c tools/ez2play/result.c tools/ez2play/rankbar.c tools/ez2play/bpmbar.c
+    tools/ez2play/select.c tools/ez2play/title.c tools/ez2play/demo.c tools/ez2play/result.c tools/ez2play/rankbar.c tools/ez2play/bpmbar.c tools/ez2play/scorebar.c
     tools/ez2play/screens.c tools/ez2play/flow.c
     tools/ez2play/clips.c tools/ez2play/ranking.c tools/ez2play/testmenu.c
     tools/ez2play/portmenu.c tools/ez2play/bench.c tools/ez2play/measure.c
@@ -1525,7 +1527,9 @@ ez2_core_test(test_selecttabs select_tabs)
 ez2_core_test(test_songsearch song_search)
 
 ez2_core_test(test_cardprofile card_profile)
+ez2_core_test(test_totp phone_code)
 ez2_core_test(test_skill skill)
+ez2_core_test(test_rankgrade rank_grades)
 
 ez2_core_test(test_scroll note_scroll)
 

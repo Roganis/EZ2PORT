@@ -26,12 +26,13 @@ static const char *TAG = "pn532";
 #define CMD_GET_FIRMWARE 0x02
 #define CMD_SAM_CONFIG   0x14
 #define CMD_RF_CONFIG    0x32
+#define CMD_IN_EXCHANGE  0x40
 #define CMD_IN_LIST      0x4A
 #define CMD_IN_RELEASE   0x52
 
 /* Frames stay well inside the 64-byte no-DMA transfer limit. The longest
- * reply is InListPassiveTarget with a 10-byte UID, at 26 bytes. */
-#define FRAME_MAX        48
+ * reply is InListPassiveTarget for a phone, its ATS behind the UID. */
+#define FRAME_MAX        64
 
 /*
  * Chip select is driven by hand rather than by the SPI peripheral.
@@ -472,11 +473,15 @@ bool pn532_selftest(void)
     return pn532_firmware_version(&ic, NULL, NULL, NULL) == PN532_OK && ic == 0x32;
 }
 
-pn532_status_t pn532_read_uid(pn532_uid_t *uid)
+/* The card app's name on a phone: F0, then EZ2PORT. */
+static const uint8_t APP_AID[] = { 0xF0, 'E', 'Z', '2', 'P', 'O', 'R', 'T' };
+
+static pn532_status_t read_type_a(pn532_uid_t *uid, uint8_t *target)
 {
-    /* One target, 106 kbps type A. */
+    /* One target, 106 kbps type A. One that speaks ISO 14443-4 is brought up to
+     * it by the chip, and what it says of itself (ATS) comes behind the ID. */
     uint8_t body[3] = { CMD_IN_LIST, 0x01, 0x00 };
-    uint8_t out[32];
+    uint8_t out[FRAME_MAX];
     uint8_t out_len = sizeof(out);
 
     pn532_status_t st = command(body, sizeof(body), out, &out_len, 200);
@@ -499,8 +504,99 @@ pn532_status_t pn532_read_uid(pn532_uid_t *uid)
     uid->sak  = out[4];
     uid->size = id_len;
     memcpy(uid->uid_byte, &out[6], id_len);
+    *target = out[1];
 
+    /* Four bytes that begin with 08 are made up for the occasion (ISO 14443-3).
+     * A plain memory card that has them is a copy, and its ID stays. */
+    uid->tech = id_len == 4 && uid->uid_byte[0] == 0x08 && (uid->sak & 0x60) ? PN532_PASSING : PN532_CARD;
     return PN532_OK;
+}
+
+/* Asks for the card app. Its answer: 'E' 'Z', 1, eight bytes of ID, 90 00. */
+static bool read_app(uint8_t target, pn532_uid_t *uid)
+{
+    uint8_t body[2 + 5 + sizeof(APP_AID) + 1] = { CMD_IN_EXCHANGE, target, 0x00, 0xA4, 0x04, 0x00, sizeof(APP_AID) };
+    uint8_t out[FRAME_MAX];
+    uint8_t out_len = sizeof(out);
+
+    memcpy(&body[7], APP_AID, sizeof(APP_AID));
+
+    pn532_status_t st = command(body, sizeof(body), out, &out_len, 1000);
+    if (st != PN532_OK) {
+        if (st == PN532_ERR_TIMEOUT) {        /* an ACK from the host ends a command */
+            uint8_t stop[1 + sizeof(ACK_FRAME)] = { SPI_DATA_WRITE };
+            memcpy(&stop[1], ACK_FRAME, sizeof(ACK_FRAME));
+            spi_xfer(stop, NULL, sizeof(stop));
+        }
+        return false;
+    }
+    if (out_len != 1 + 3 + 8 + 2 || (out[0] & 0x3F) != 0 || out[1] != 'E' || out[2] != 'Z' || out[3] != 1 ||
+        out[12] != 0x90 || out[13] != 0x00) {
+        return false;
+    }
+    memset(uid, 0, sizeof(*uid));
+    uid->tech = PN532_PHONE;
+    uid->size = 8;
+    memcpy(uid->uid_byte, &out[4], 8);
+    return true;
+}
+
+static pn532_status_t read_felica(uint16_t system, pn532_uid_t *uid)
+{
+    /* One target, 212 kbps FeliCa: polling for `system`, nothing more asked, one slot. */
+    uint8_t body[8] = { CMD_IN_LIST, 0x01, 0x01, 0x00, (uint8_t)(system >> 8), (uint8_t)system, 0x00, 0x00 };
+    uint8_t out[FRAME_MAX];
+    uint8_t out_len = sizeof(out);
+
+    pn532_status_t st = command(body, sizeof(body), out, &out_len, 200);
+    if (st != PN532_OK) {
+        return st;
+    }
+    if (out_len < 1 || out[0] == 0) {
+        return PN532_ERR_TIMEOUT;
+    }
+    /* out: NbTg, Tg, length, 01, IDm(8), PMm(8) */
+    if (out_len < 20 || out[2] < 18 || out[3] != 0x01) {
+        return PN532_ERR_FRAME;
+    }
+
+    memset(uid, 0, sizeof(*uid));
+    uid->size = 8;
+    memcpy(uid->uid_byte, &out[4], 8);
+    /* 01FE and 02FE are a phone's, made up by it. */
+    uid->tech = uid->uid_byte[1] == 0xFE && uid->uid_byte[0] <= 2 ? PN532_PASSING : PN532_FELICA;
+    /* A card that is several in one numbers them in the first four bits: which of
+     * them answers must not make it another card. */
+    uid->uid_byte[0] &= 0x0F;
+    return PN532_OK;
+}
+
+pn532_status_t pn532_read_uid(pn532_uid_t *uid)
+{
+    uint8_t        target = 1;
+    pn532_status_t st     = read_type_a(uid, &target);
+
+    if (st == PN532_OK) {
+        pn532_uid_t other;
+
+        if ((uid->sak & 0x20) && read_app(target, &other)) {
+            *uid = other;
+        } else if (uid->tech == PN532_PASSING) {
+            /* A phone may have a Suica in it as well, which has an ID of its own. */
+            pn532_release();
+            if ((read_felica(0xFFFF, &other) == PN532_OK && other.tech == PN532_FELICA) ||
+                (read_felica(0x0003, &other) == PN532_OK && other.tech == PN532_FELICA)) {
+                *uid = other;
+            }
+        }
+        return PN532_OK;
+    }
+    if (st != PN532_ERR_TIMEOUT) {
+        return st;
+    }
+    /* Any FeliCa card; then the railways' own, as a phone may answer to no other. */
+    st = read_felica(0xFFFF, uid);
+    return st == PN532_ERR_TIMEOUT ? read_felica(0x0003, uid) : st;
 }
 
 bool pn532_card_present(void)
@@ -528,9 +624,15 @@ const char *pn532_status_str(pn532_status_t s)
     }
 }
 
-const char *pn532_picc_type_str(uint8_t sak)
+const char *pn532_kind_str(const pn532_uid_t *uid)
 {
-    switch (sak & 0x7F) {
+    switch (uid->tech) {
+    case PN532_FELICA:  return "FeliCa";
+    case PN532_PHONE:   return "Phone";
+    case PN532_PASSING: return "ID not its own";
+    default:            break;
+    }
+    switch (uid->sak & 0x7F) {
     case 0x04: return "UID not complete";
     case 0x09: return "MIFARE Mini";
     case 0x08: return "MIFARE Classic 1K";

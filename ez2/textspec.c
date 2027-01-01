@@ -929,6 +929,7 @@ int ez2_textspec_over_base(const char *rel)
 int ez2_textspec_clean(const char *rel, unsigned char *rgba, int w, int h, int lw, int lh)
 {
     Entry *e = rel && g_n ? find_entry(rel) : 0;
+    const int twin = e && e->mask_of >= 0;
     int i, y;
 
     if (!e || !rgba || w <= 0 || h <= 0 || lw <= 0 || lh <= 0)
@@ -970,7 +971,12 @@ int ez2_textspec_clean(const char *rel, unsigned char *rgba, int w, int h, int l
                 int lb = l[0] > l[1] ? l[0] : l[1], rb = r[0] > r[1] ? r[0] : r[1];
                 if (l[2] > lb) lb = l[2];
                 if (r[2] > rb) rb = r[2];
-                if (2 * rb > 3 * lb + 20) memcpy(r, l, 4);
+                /* A MASK IS THE OTHER WAY ROUND: white is its ground, and its
+                 * dark edge the shadow of an icon, which filled the box with
+                 * black beside E2 E3 (the owner, 2027-01-01) */
+                if (twin && lb >= 250 && rb < 128) memcpy(r, l, 4);
+                else if (twin && rb >= 250 && lb < 128) memcpy(l, r, 4);
+                else if (2 * rb > 3 * lb + 20) memcpy(r, l, 4);
                 else if (2 * lb > 3 * rb + 20) memcpy(l, r, 4);
                 /* AND A KEYED EDGE WINS OUTRIGHT. On a colour-keyed plate the
                  * words sit on transparency, and the box's far edge is the

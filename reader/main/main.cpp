@@ -19,6 +19,7 @@
 #include <string>
 
 #include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -45,6 +46,7 @@
 #define FLASH_MS           250
 #define SAME_CARD_HOLDOFF  2000000           /* us */
 #define PIN_MAX_TRIES      3
+#define PASSING_TRIES      5                 /* polls of a phone before it is told to use the app */
 #define ASK_MS             3000              /* how long the game may take to say whose card it is */
 
 static const char *TAG = "nfc";
@@ -110,6 +112,14 @@ static std::string uid_text(const nfc_uid_t &u, const char *between)
     return s;
 }
 
+static bool g_linking;                       /* the next card is one more for who is in */
+static enum { NOTHING, A_LINK, A_CODE } g_awaited;        /* what the game is asked about */
+
+static void cards_say(int added, std::string s, bool waiting)
+{
+    show_post([added, s = std::move(s), waiting] { ui_cards(added, s.c_str(), waiting); });
+}
+
 static void status(std::string s, bool live)
 {
     show_post([s = std::move(s), live] { ui_status(s.c_str(), live); });
@@ -166,11 +176,15 @@ static void signed_out(void)
     if (g_in.empty()) return;
     link_emit_signout(g_in.c_str(), &g_opts);
     g_in.clear();
+    g_linking = false;
+    g_awaited = NOTHING;
     show_post([] { ui_signed_out(); });
     g_hold = false;
 }
 
 static void card_page(void);
+static void code_page(int what, const std::string &digits);
+#define NO_CARD 0xE3                         /* how the number of somebody with no card begins: no card's does */
 
 static void create(const std::string &name, const std::string &pin)
 {
@@ -186,6 +200,18 @@ static void create(const std::string &name, const std::string &pin)
     }
     ESP_LOGI(TAG, "registered \"%s\"", name.c_str());
     gameopts_defaults(&g_opts);
+    g_skins_known = skins_load(g_pending.uid_byte, g_pending.size, g_skins);
+    const bool no_card = g_pending.size == 8 && g_pending.uid_byte[0] == NO_CARD;
+    signed_in();
+    if (no_card) code_page(CODE_SETUP, "");       /* it is the code that they come back by */
+}
+
+/* Who it is, is settled. */
+static void come_in(void)
+{
+    profiles_note_play(g_pending.uid_byte, g_pending.size);
+    const profile_info_t *p = profiles_lookup(g_pending.uid_byte, g_pending.size);
+    if (p) g_opts = p->opts; else gameopts_defaults(&g_opts);
     g_skins_known = skins_load(g_pending.uid_byte, g_pending.size, g_skins);
     signed_in();
 }
@@ -209,11 +235,7 @@ static void check_pin(const std::string &pin)
         });
         return;
     }
-    profiles_note_play(g_pending.uid_byte, g_pending.size);
-    const profile_info_t *p = profiles_lookup(g_pending.uid_byte, g_pending.size);
-    if (p) g_opts = p->opts; else gameopts_defaults(&g_opts);
-    g_skins_known = skins_load(g_pending.uid_byte, g_pending.size, g_skins);
-    signed_in();
+    come_in();
 }
 
 /* Leaving the options is what saves them: one write for the lot. */
@@ -247,6 +269,89 @@ static void set_side(int side)
     nvs_close(h);
 }
 
+/* The game answers at once, or is not there. */
+static void await(decltype(g_awaited) what)
+{
+    static esp_timer_handle_t late = [] {
+        esp_timer_handle_t      t    = nullptr;
+        esp_timer_create_args_t args = {};
+        args.callback = [](void *) { work([] {
+            if (g_awaited == A_LINK) cards_say(-1, "THE GAME DID NOT ANSWER", false);
+            if (g_awaited == A_CODE) show_post([] { ui_code_say("THE GAME DID NOT ANSWER"); });
+            g_awaited = NOTHING;
+        }); };
+        args.name     = "awaited";
+        ESP_ERROR_CHECK(esp_timer_create(&args, &t));
+        return t;
+    }();
+    g_awaited = what;
+    esp_timer_stop(late);
+    esp_timer_start_once(late, ASK_MS * 1000);
+}
+
+/* ---- the phone code: the game has it, here is where it is typed ------------------- */
+
+static void code_page(int what, const std::string &digits)
+{
+    if (what == CODE_LOGIN) {
+        if (!g_in.empty()) return;
+        await(A_CODE);
+        link_emit_code(digits.c_str());
+    } else if (what == CODE_NEW) {
+        if (!g_in.empty()) return;
+        g_pending      = {};
+        g_pending.size = 8;
+        g_pending.tech = PN532_PHONE;
+        esp_fill_random(g_pending.uid_byte, 8);
+        g_pending.uid_byte[0] = NO_CARD;
+        g_tries = 0;
+        g_asked = false;
+        g_hold  = true;
+    } else if (!g_in.empty()) {
+        await(A_CODE);
+        link_emit_totp(g_in.c_str(), what == CODE_FIRST ? digits.c_str() : nullptr);
+    }
+}
+
+/* The code was right; who it is came just before. */
+static void code_enter(const nfc_uid_t &who)
+{
+    if (g_awaited != A_CODE || !g_in.empty()) return;
+    g_awaited = NOTHING;
+    if (!profiles_lookup(who.uid_byte, who.size)) {
+        show_post([] { ui_code_say("NO ROOM ON THIS READER"); });
+        return;
+    }
+    g_pending = who;
+    g_hold    = true;
+    g_asked   = false;
+    come_in();
+}
+
+/* ---- more cards for the one who is in: the game has them ------------------------ */
+
+static void cards_page(int what)
+{
+    if (g_in.empty()) return;
+    g_linking = what == CARDS_ADD;
+    g_hold    = !g_linking;
+    if (what == CARDS_DROP) link_emit_link(g_in.c_str(), nullptr);
+}
+
+static void link_card(const nfc_uid_t &uid)
+{
+    if (uid.size == g_session.size && memcmp(uid.uid_byte, g_session.uid_byte, uid.size) == 0) {
+        cards_say(-1, "NOT THIS ONE, THE OTHER", true);      /* it was left lying there */
+        g_hold = false;
+        return;
+    }
+    g_linking = false;
+    await(A_LINK);
+    cards_say(-1, "ONE MOMENT", false);
+    link_emit_link(g_in.c_str(), uid_text(uid, "").c_str());
+    flash(0, 24, 48);
+}
+
 static const UiHost HOST = {
     .decline      = [] { g_hold = false; },
     .create       = [](const char *n, const char *p) { work([n = std::string(n), p = std::string(p)] { create(n, p); }); },
@@ -263,6 +368,10 @@ static const UiHost HOST = {
     .rank         = [](int at) { work([at] { link_emit_rank(at); }); },
     .cover        = [](const UiCover *c, int combo, int judge) { work([a = c[0], b = c[1], combo, judge] { const int all[] = { a.on, a.skin, a.at, b.on, b.skin, b.at, combo, judge }; link_emit_cover(all); }); },
     .search       = [](int what, int a, int b) { work([=] { link_emit_search(what, a, b); }); },
+    .cards        = [](int what) { work([what] { cards_page(what); }); },
+    .code         = [](int what, const char *d) { work([what, d = std::string(d)] { code_page(what, d); }); },
+    .rivals       = [](int at) { work([at] { if (!g_in.empty()) link_emit_rivals(g_in.c_str(), at); }); },
+    .rival        = [](const char *who, bool on) { work([who = std::string(who), on] { if (!g_in.empty()) link_emit_rival(g_in.c_str(), who.c_str(), on); }); },
 };
 
 /* ---- the players, shared with the other reader ---------------------------------- */
@@ -278,7 +387,7 @@ static void card_page(void)
     const profile_info_t *known = profiles_lookup(g_pending.uid_byte, g_pending.size);
 
     g_asked = false;
-    show_post([text = uid_text(g_pending, ":"), kind = std::string(nfc_picc_type_str(g_pending.sak)), name = std::string(known ? known->name : "")] {
+    show_post([text = uid_text(g_pending, ":"), kind = std::string(nfc_kind_str(&g_pending)), name = std::string(known ? known->name : "")] {
         ui_card(text.c_str(), kind.c_str(), name.c_str());
     });
     if (known) flash(0, 24, 48); else flash(48, 32, 0);
@@ -286,8 +395,10 @@ static void card_page(void)
 
 /* What the game knows of a card. It comes for each one read here, and may come late:
  * the page to make a profile on is then left for the PIN's. */
-static void player(profile_info_t p, bool known, const uint8_t *skins, bool with_skins)
+static void player(profile_info_t p, bool known, const uint8_t *skins, bool with_skins, const nfc_uid_t &via)
 {
+    /* `via`: a card that this player added to their own. From here on it is as if that one had been tapped. */
+    const bool added   = via.size && g_hold && g_in.empty() && via.size == g_pending.size && memcmp(via.uid_byte, g_pending.uid_byte, via.size) == 0;
     const bool waiting = g_hold && g_in.empty() && is(g_pending, p);
     if (!known) {
         if (waiting && g_asked) card_page();
@@ -304,6 +415,10 @@ static void player(profile_info_t p, bool known, const uint8_t *skins, bool with
             g_skins_known = skins_load(p.uid, p.uid_size, g_skins);
             show_options();
         }
+    } else if (added && profiles_lookup(p.uid, p.uid_size)) {
+        g_pending.size = p.uid_size;
+        memcpy(g_pending.uid_byte, p.uid, sizeof g_pending.uid_byte);
+        card_page();
     } else if (waiting && g_asked) {
         card_page();
     } else if (waiting && done > 0) {
@@ -426,6 +541,37 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
             show_post([at = (int)v[2], r] { ui_search_row(at, r); });
         }
         break;
+    case LINK_CMD_LINK:
+        if (in) work([n = (int)in->n, text] { if (g_awaited == A_LINK) g_awaited = NOTHING; cards_say(n, text, false); });
+        if (in) show_post([code = (int)in->code] { ui_code_has(code); });
+        break;
+    case LINK_CMD_RIVALS:
+        if (in) show_post([mine = (int)in->rival[0], all = (int)in->rival[1]] { ui_rivals(mine, all); });
+        break;
+    case LINK_CMD_RIVALROW:
+        if (in && in->who && in->name) show_post([at = (int)in->rival[2], is = in->rival[3] != 0, who = std::string(in->who), name = std::string(in->name)] { ui_rival_row(at, who.c_str(), name.c_str(), is); });
+        break;
+    case LINK_CMD_TOTP:
+        if (!in) break;
+        if (in->on) show_post([] { ui_code_on(); });
+        if (in->uri || in->done || in->text) {
+            work([uri = std::string(in->uri ? in->uri : ""), done = std::string(in->done ? in->done : ""), text] {
+                if (g_awaited != A_CODE) return;
+                g_awaited = NOTHING;
+                show_post([=] {
+                    if (!uri.empty()) ui_code_picture(uri.c_str());
+                    else if (!done.empty()) ui_code_done(done.c_str());
+                    else ui_code_say(text.c_str());
+                });
+            });
+        }
+        if (in->enter_size) {
+            nfc_uid_t who = {};
+            who.size = in->enter_size;
+            memcpy(who.uid_byte, in->enter, sizeof who.uid_byte);
+            work([who] { code_enter(who); });
+        }
+        break;
     case LINK_CMD_GREEN:
         if (in) show_post([n = (int)in->n] { ui_green(n); });
         break;
@@ -435,7 +581,10 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
             struct Skins { uint8_t v[SKIN_MODES]; } k = {};
             const bool with = in->skins != nullptr;
             if (with) memcpy(k.v, in->skins, sizeof k.v);
-            work([p = *in->player, known = in->known, k, with] { player(p, known, k.v, with); });
+            nfc_uid_t via = {};
+            via.size = in->card_size;
+            memcpy(via.uid_byte, in->card, sizeof via.uid_byte);
+            work([p = *in->player, known = in->known, k, with, via] { player(p, known, k.v, with, via); });
         }
         break;
     case LINK_CMD_PLAYERS: work(players); break;
@@ -470,9 +619,13 @@ static void on_command(link_cmd_t cmd, const link_payload_t *in)
 
 static void card(const nfc_uid_t &uid)
 {
+    if (!g_in.empty()) {                     /* somebody is in, and it is one more of theirs, or came too late */
+        if (g_linking) link_card(uid);
+        return;
+    }
     const profile_info_t *known = profiles_lookup(uid.uid_byte, uid.size);
 
-    ESP_LOGI(TAG, "card %s (%s) -> %s", uid_text(uid, ":").c_str(), nfc_picc_type_str(uid.sak), known ? known->name : "unknown");
+    ESP_LOGI(TAG, "card %s (%s) -> %s", uid_text(uid, ":").c_str(), nfc_kind_str(&uid), known ? known->name : "unknown");
     g_pending = uid;
     g_tries   = 0;
     link_emit_card(uid_text(uid, "").c_str(), known != nullptr);
@@ -495,10 +648,24 @@ static void card(const nfc_uid_t &uid)
     esp_timer_start_once(late, ASK_MS * 1000);
 }
 
+/* One that made itself a profile before this was known, and kept its ID, still has it. */
+static void passer_by(const nfc_uid_t &uid)
+{
+    if (profiles_lookup(uid.uid_byte, uid.size)) {
+        card(uid);
+        return;
+    }
+    if (g_linking) cards_say(-1, "USE THE PHONE APP", true);
+    status("USE THE PHONE APP", true);
+    flash(48, 32, 0);
+    g_hold = !g_in.empty() && !g_linking;
+}
+
 static void nfc_task(void *)
 {
     nfc_uid_t last = {};
     int64_t   seen = 0, beat = 0;
+    int       passing = 0;
 
     status("waiting for a card", false);
     while (true) {
@@ -517,12 +684,23 @@ static void nfc_task(void *)
         }
         if (r != NFC_OK) continue;
 
+        /* Its ID is another each time, so it is nobody's card. The app may take a
+         * moment to answer: it is asked a few times first. */
+        const bool nobodys = uid.tech == PN532_PASSING;
+        if (!nobodys || now - seen > SAME_CARD_HOLDOFF) passing = 0;
+        if (nobodys && ++passing < PASSING_TRIES) {
+            last = {};
+            seen = now;
+            nfc_release();
+            continue;
+        }
+
         /* A card left lying there keeps answering: it counts again once it has
          * been away for a while. */
-        const bool same = uid.size == last.size && memcmp(uid.uid_byte, last.uid_byte, uid.size) == 0;
+        const bool same = nobodys ? passing > PASSING_TRIES : uid.size == last.size && memcmp(uid.uid_byte, last.uid_byte, uid.size) == 0;
         if (!same || now - seen > SAME_CARD_HOLDOFF) {
             g_hold = true;
-            work([uid] { card(uid); });
+            work([uid] { if (uid.tech == PN532_PASSING) passer_by(uid); else card(uid); });
         }
         last = uid;
         seen = now;

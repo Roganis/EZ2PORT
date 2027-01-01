@@ -35,10 +35,14 @@
 #include "../../ez2/cardprofile.h"
 #include "../../ez2/cfgdir.h"
 #include "../../ez2/keymap.h"
+#include "../../ez2/savefile.h"
 #include "../../ez2/skill.h"
 #include "../../ez2/songsearch.h"
+#include "../../ez2/totp.h"
+#include "../../ez2/vfs.h"
 
 #include <sys/stat.h>
+#include <time.h>
 
 #define TOAST_FRAMES 200
 #define TITLE_WAIT_MS 60000.0
@@ -63,6 +67,10 @@ typedef struct Side {
     char          plays[2048];
     int           book_ok;              /* it was read whole, and may be written */
     int           looked[EZ2_MODE_COUNT];       /* its charts were compared, this credit */
+    struct {                            /* the rivals: their files' name, and what is in them */
+        char id[EZ2_CARD_ID + 1], name[EZ2_RANK_NAME + 1];
+        ez2_skill_book book;
+    } rival[EZ2_CARD_RIVALS];
     int           look;                 /* being compared: the plays still to come */
     int           look_new, look_out;   /* files that are newer; charts that are others */
     ez2_skill_rank rank;                /* the mode's being played */
@@ -71,6 +79,9 @@ typedef struct Side {
     ez2_search    shown;                /* the search the song list has: SHOW took it from the card's */
     int           brought, brought_from;        /* the last song is in it; what it was before, */
     int           brought_song;         /* and what the song is worth by itself */
+    char          new_secret[EZ2_TOTP_SECRET + 1];      /* a phone code being set up, "" = none */
+    char          new_code[7];          /* typed for it, by a clock that seems to be wrong, */
+    int           new_skew;             /* by so much: the next one must say the same */
 } Side;
 
 #define WAITING 16
@@ -97,7 +108,18 @@ static struct {
     int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
     int         told[EZ_PLUGINS];       /* ...and it said so itself */
     int         paged[EZ_PLUGINS];      /* it has the song's page up */
+    unsigned    turn;                   /* one more when a score that is shown may be another */
+    struct {                            /* the players there are, by name, as a reader last asked */
+        int n;
+        struct Known { char id[EZ2_CARD_ID + 1], name[EZ2_RANK_NAME + 1]; } *of;
+    } known;
     int         ask[EZ_PLUGINS];        /* to be asked for the players it has */
+    struct {                            /* the phone codes, out of the players' files: */
+        int     read, n;                /* they were looked through */
+        struct { char uid[EZ2_CARD_UID + 1], secret[EZ2_TOTP_SECRET + 1]; int skew; } *of;
+        int     bad[EZ_PLUGINS];        /* wrong ones typed on a reader, one after the other, */
+        double  until[EZ_PLUGINS];      /* and when it may try again */
+    } codes;
     int         playing;
     int         duo;                    /* two play it, however the song was started */
     double      play_at;                /* the last look, and the last word */
@@ -342,6 +364,7 @@ static void cover_say(const Side *s)
     send(s, ez2_card_msg_cover(line, sizeof line, &s->cover), line);
 }
 
+static void rivals_free(Side *s);
 static void cover_off(Side *s)
 {
     memset(&s->cover, 0, sizeof s->cover);
@@ -384,6 +407,7 @@ static void sign_out(Side *s, int tell)
     if (tell)
         send(s, ez2_card_msg_signout(line, sizeof line), line);
     ez2_skill_free(&s->book);
+    rivals_free(s);
     s->rank.n = s->look = s->brought = 0;
     s->in = 0;
     ezLogf("card: signed out (side %d)\n", (int)(s - C.side) + 1);
@@ -416,10 +440,172 @@ static void book_open(Side *s, const char *leaf)
         rank_say(s, (ez2_mode)s->book.mode, s->book.pts[s->book.mode], s->book.max[s->book.mode], 0, 0);
 }
 
+static void rival_again(const Side *s);
+
 static void book_save(Side *s)
 {
+    C.turn++;
     if (s->book_ok && (!ez2_vfs_makedirs(s->plays) || !ez2_skill_save(s->plays, &s->book)))
         fprintf(stderr, "card: the rank could not be saved (%s)\n", s->plays);
+    rival_again(s);
+}
+
+/* ---- the rivals ---------------------------------------------------------------------- */
+
+static void rivals_free(Side *s)
+{
+    int i;
+
+    for (i = 0; i < EZ2_CARD_RIVALS; i++) {
+        ez2_skill_free(&s->rival[i].book);
+        s->rival[i].id[0] = 0;
+    }
+    C.turn++;
+}
+
+static void rival_read(Side *s, int i)
+{
+    char sub[96], path[2048];
+
+    ez2_skill_free(&s->rival[i].book);
+    snprintf(sub, sizeof sub, "cards/%s.plays", s->rival[i].id);
+    if (ez2_cfgfile(sub, path, sizeof path))
+        (void)ez2_skill_load(path, &s->rival[i].book);
+    C.turn++;
+}
+
+/* As the card has them. One whose file is gone is not shown, and stays on the card. */
+static void rivals_open(Side *s)
+{
+    int i, n = 0;
+
+    rivals_free(s);
+    for (i = 0; i < EZ2_CARD_RIVALS && s->card.rival[i][0]; i++) {
+        char sub[96], path[2048];
+        ez2_card c;
+
+        snprintf(sub, sizeof sub, "cards/%s.ini", s->card.rival[i]);
+        if (!ez2_cfgfile(sub, path, sizeof path) || !ez2_card_load(path, &c) || !c.name[0])
+            continue;
+        memcpy(s->rival[n].id, s->card.rival[i], sizeof s->rival[n].id);
+        memcpy(s->rival[n].name, c.name, sizeof s->rival[n].name);
+        rival_read(s, n++);
+    }
+}
+
+static void id_of(const Side *s, char id[EZ2_CARD_ID + 1])
+{
+    char leaf[64];
+
+    id[0] = 0;
+    if (ez2_card_leaf(s->uid, leaf, sizeof leaf))
+        snprintf(id, EZ2_CARD_ID + 1, "%.*s", EZ2_CARD_ID, leaf);
+}
+
+/* `s` has a new score: for the other side, whose rival it may be. */
+static void rival_again(const Side *s)
+{
+    char id[EZ2_CARD_ID + 1];
+    int k, i;
+
+    id_of(s, id);
+    for (k = 0; k < EZ2_PLAYERS; k++)
+        for (i = 0; i < EZ2_CARD_RIVALS; i++)
+            if (C.side[k].in && id[0] && strcmp(C.side[k].rival[i].id, id) == 0)
+                rival_read(&C.side[k], i);
+}
+
+static void rivals_say(const Side *s, int all)
+{
+    char line[EZ2_CARD_LINE + 1];
+    int n;
+
+    for (n = 0; n < EZ2_CARD_RIVALS && s->card.rival[n][0]; n++)
+        ;
+    send(s, ez2_card_msg_rivals(line, sizeof line, n, all), line);
+}
+
+static int known_by(const void *a, const void *b)
+{
+    const int c = strcmp(((const struct Known *)a)->name, ((const struct Known *)b)->name);
+
+    return c ? c : strcmp(((const struct Known *)a)->id, ((const struct Known *)b)->id);
+}
+
+#define KNOWN_MAX 1000
+
+static void known_read(void)
+{
+    char dir[2048], (*path)[1024];
+    int i, n;
+
+    free(C.known.of);
+    memset(&C.known, 0, sizeof C.known);
+    if (!ez2_cfgfile("cards", dir, sizeof dir) || !(path = malloc(KNOWN_MAX * sizeof *path)))
+        return;
+    n = ez2_vfs_children_ext(dir, ".ini", path[0], sizeof *path, KNOWN_MAX);
+    C.known.of = calloc((size_t)(n > 0 ? n : 1), sizeof *C.known.of);
+    for (i = 0; C.known.of && i < n; i++) {
+        const char *name = strrchr(path[i], '/');
+        struct Known *q = &C.known.of[C.known.n];
+        ez2_card c;
+
+        if (!name || strlen(name + 1) != EZ2_CARD_ID + 4 || strspn(name + 1, "0123456789abcdef") != EZ2_CARD_ID ||
+            !ez2_card_load(path[i], &c) || !c.name[0])
+            continue;
+        memcpy(q->id, name + 1, EZ2_CARD_ID);
+        memcpy(q->name, c.name, sizeof q->name);
+        C.known.n++;
+    }
+    free(path);
+    if (C.known.of)
+        qsort(C.known.of, (size_t)C.known.n, sizeof *C.known.of, known_by);
+}
+
+/* Five players from `at` on, the one who asks left out; the count first. */
+static void rival_rows(const Side *s, int at)
+{
+    char line[EZ2_CARD_LINE + 1], me[EZ2_CARD_ID + 1];
+    int i, k, n = 0;
+
+    if (at == 0 || !C.known.of)
+        known_read();
+    id_of(s, me);
+    for (i = 0; i < C.known.n; i++)
+        n += strcmp(C.known.of[i].id, me) != 0;
+    rivals_say(s, n);
+    for (i = n = 0; i < C.known.n && n < at + 5; i++) {
+        const struct Known *q = &C.known.of[i];
+
+        if (strcmp(q->id, me) == 0 || n++ < at)
+            continue;
+        for (k = 0; k < EZ2_CARD_RIVALS && strcmp(s->card.rival[k], q->id) != 0; k++)
+            ;
+        send(s, ez2_card_msg_rival_row(line, sizeof line, n - 1, q->id, q->name, k < EZ2_CARD_RIVALS), line);
+    }
+}
+
+static void rival_take(Side *s, const char *id, int on)
+{
+    char me[EZ2_CARD_ID + 1];
+    ez2_card *c = &s->card;
+    int i, k;
+
+    id_of(s, me);
+    for (i = 0; i < EZ2_CARD_RIVALS && c->rival[i][0] && strcmp(c->rival[i], id) != 0; i++)
+        ;
+    if (on && i < EZ2_CARD_RIVALS && !c->rival[i][0] && strcmp(id, me) != 0) {
+        for (k = 0; k < C.known.n && strcmp(C.known.of[k].id, id) != 0; k++)
+            ;
+        if (k < C.known.n)
+            memcpy(c->rival[i], id, sizeof c->rival[i]);
+    } else if (!on && i < EZ2_CARD_RIVALS && c->rival[i][0]) {
+        memmove(c->rival[i], c->rival[i + 1], (size_t)(EZ2_CARD_RIVALS - 1 - i) * sizeof c->rival[0]);
+        c->rival[EZ2_CARD_RIVALS - 1][0] = 0;
+    }
+    save_card(s);
+    rivals_open(s);
+    rivals_say(s, -1);
 }
 
 /* The two files of a chart as the disk lists them: nothing is read. 0 = no chart. */
@@ -497,6 +683,154 @@ static int book_look(Side *s, double ms)
     }
     return 1;
 }
+
+/* Is this play of the chart as it is now? One whose files are as they were is not read. */
+static int play_stands(const ez2_skill_play *p, ez2_mode m, const char *path)
+{
+    static char     of[2048];
+    static uint64_t stamp, is;
+    const uint64_t  now = path && path[0] ? chart_stamp(path) : 0;
+
+    if (!now || now == p->stamp || !C.exe)
+        return 1;
+    if (stamp != now || strcmp(of, path) != 0) {
+        snprintf(of, sizeof of, "%s", path);
+        stamp = now;
+        is = chart_is(path, C.exe, m);
+    }
+    return !is || is == p->chart;
+}
+
+/* A player's best: in their own book, or from before it had scores under their name in the
+ * machine's table. */
+static void score_of(ScoreRow *r, const ez2_skill_book *b, ez2_mode m, const char *song, const ScoreChart *of)
+{
+    const ez2_skill_play *p = ez2_skill_find(b, m, song, of->tier);
+    const ez2_ranking *t = &of->t;
+    const int *grade = of->grade;
+    int i;
+
+    if (p && play_stands(p, m, of->path)) {
+        r->score = p->score;
+        r->grade = p->grade;
+    }
+    for (i = 0; i < EZ2_RANK_SLOTS; i++) {
+        char name[EZ2_RANK_NAME + 1];
+
+        ez2_card_name(t->slots[i].name, name);
+        if (!r->name[0] || strcmp(name, r->name) != 0 || strcmp(name, EZ2_RANK_DEFAULT_NAME) == 0)
+            continue;
+        if (t->slots[i].score > r->score)
+            r->score = t->slots[i].score;
+        if (grade[i] > r->grade)
+            r->grade = grade[i];
+        break;
+    }
+}
+
+int cards_scores(ez2_mode m, const char *song, const ScoreChart of[EZ2_PLAYERS], ScoreRow *out)
+{
+    Side *in[EZ2_PLAYERS];
+    char id[EZ2_PLAYERS][EZ2_CARD_ID + 1], used[SCORE_ROWS][EZ2_CARD_ID + 1];
+    int own[EZ2_PLAYERS] = { 0 }, k, i, q, n = 0, two, apart;
+
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        in[k] = player(k);
+        if (in[k])
+            id_of(in[k], id[k]);
+    }
+    if (!in[0] && !in[1])
+        return 0;
+    two = in[0] && in[1];
+    apart = two && of[0].tier != of[1].tier;            /* two charts: the machine's best on each */
+    memset(out, 0, SCORE_ROWS * sizeof *out);
+    memset(used, 0, sizeof used);
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        if (!in[k])
+            continue;
+        if (!n || apart) {
+            out[n].side = -1;
+            out[n].tier = apart ? of[k].tier : -1;
+            snprintf(out[n].name, sizeof out[n].name, "%s", of[k].t.slots[0].name);
+            out[n].score = of[k].t.slots[0].score;
+            out[n++].grade = of[k].grade[0];
+        }
+        out[n].kind = 1;
+        out[n].side = two ? k : -1;
+        out[n].tier = apart ? of[k].tier : -1;
+        snprintf(out[n].name, sizeof out[n].name, "%s", in[k]->card.name);
+        score_of(&out[n], &in[k]->book, m, song, &of[k]);
+        own[k] = out[n].score;
+        memcpy(used[n++], id[k], sizeof used[0]);
+    }
+    for (i = 0; i < EZ2_CARD_RIVALS; i++)       /* in turn, when two are in; one of both is there once a chart */
+        for (k = 0; k < EZ2_PLAYERS && n < SCORE_ROWS - !apart; k++) {
+            if (!in[k] || !in[k]->rival[i].id[0])
+                continue;
+            for (q = 0; q < n && !(strcmp(used[q], in[k]->rival[i].id) == 0 && (!apart || out[q].tier == of[k].tier)); q++)
+                ;
+            if (q < n)
+                continue;
+            out[n].kind = 2;
+            out[n].side = two ? k : -1;
+            out[n].tier = apart ? of[k].tier : -1;
+            snprintf(out[n].name, sizeof out[n].name, "%s", in[k]->rival[i].name);
+            score_of(&out[n], &in[k]->rival[i].book, m, song, &of[k]);
+            if (out[n].score && own[k])
+                out[n].ahead = out[n].score - own[k];
+            memcpy(used[n++], in[k]->rival[i].id, sizeof used[0]);
+        }
+    return n;
+}
+
+/* Worked out again when the list or what the player has done is another. */
+const unsigned char *cards_marks(int p, ez2_mode m, const ez2_songdb *db)
+{
+    static struct { unsigned char *of; const Side *who; int n, mode; unsigned turn; uint64_t list; } had[EZ2_PLAYERS];
+    const Side *s = player(p);
+    ez2_keymap map;
+    uint64_t list = (uint64_t)(uintptr_t)db->entries;
+    int i, at;
+
+    if (!s || !ez2_skill_kept(m) || db->count <= 0)
+        return 0;
+    for (i = 0; i < db->count; i += db->count / 64 + 1) {   /* the same place may hold another list */
+        const char *c = db->entries[i].key;
+
+        while (*c)
+            list = (list ^ (unsigned char)*c++) * UINT64_C(1099511628211);
+        list *= 31;
+    }
+    if (had[p].of && had[p].who == s && had[p].n == db->count && had[p].mode == (int)m && had[p].turn == C.turn && had[p].list == list)
+        return had[p].of;
+    free(had[p].of);
+    had[p].of = calloc((size_t)db->count, EZ2_SONGDB_STEPS);
+    if (!had[p].of || !ez2_keymap_init(&map, db->count))
+        return had[p].of;
+    for (i = 0; i < db->count; i++)
+        ez2_keymap_put(&map, db->entries[i].key, i);
+    for (i = 0; i < s->book.nfail; i++) {
+        const ez2_skill_fail *f = &s->book.fail[i];
+
+        if (f->mode == (int)m && (at = ez2_keymap_get(&map, f->key)) >= 0)
+            had[p].of[at * EZ2_SONGDB_STEPS + f->tier] = LAMP_FAILED;
+    }
+    for (i = 0; i < s->book.n; i++) {
+        const ez2_skill_play *q = &s->book.p[i];
+
+        if (q->mode == (int)m && (at = ez2_keymap_get(&map, q->key)) >= 0)
+            had[p].of[at * EZ2_SONGDB_STEPS + q->tier] = (unsigned char)((q->all ? LAMP_ALL : LAMP_CLEAR) | q->grade << 2);
+    }
+    ez2_keymap_free(&map);
+    had[p].who  = s;
+    had[p].n    = db->count;
+    had[p].mode = (int)m;
+    had[p].turn = C.turn;
+    had[p].list = list;
+    return had[p].of;
+}
+
+unsigned cards_scores_turn(void) { return C.turn * 31u + cards_who(); }
 
 static void rank_work_out(Side *s, ez2_mode m, const ez2_songdb *db)
 {
@@ -799,7 +1133,13 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
     ez2_mode m = ez2_mode_from_name(mode_name);
     int k;
 
-    if (!ez2_skill_mode(m) || r->quit || r->stage_failed || r->auto_assist || !song || !song[0])
+    if (!ez2_skill_kept(m) || r->quit || r->auto_assist || !song || !song[0])
+        return;
+    for (k = 0; k < (r->duo ? EZ2_PLAYERS : 1); k++)        /* the lamp of a stage that was lost */
+        if (player(k) && player(k)->done && (r->stage_failed || (k ? &r->sc2 : &r->sc)->failed) &&
+            ez2_skill_lost(&player(k)->book, m, song, k ? (int)r->tier2 : (int)r->id.tier))
+            book_save(player(k));
+    if (r->stage_failed)
         return;
     for (k = 0; k < (r->duo ? EZ2_PLAYERS : 1); k++) {
         const ez2_score *sc = k ? &r->sc2 : &r->sc;
@@ -816,11 +1156,18 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
         p.tier  = k ? (int)r->tier2 : (int)r->id.tier;
         p.ach   = ez2_skill_ach(ez2_score_rate(sc, notes), sc->max_combo, notes);
         p.grade = ez2_score_grade(sc, notes) + 1;
+        p.score = (int)sc->score;
+        p.all   = ez2_score_all_combo(sc, notes, m >= EZ2_MODE_5RADIO && m <= EZ2_MODE_14RADIO);
         p.stamp = chart_stamp(own);
         p.chart = chart_is(own, exe, m);
         snprintf(p.key, sizeof p.key, "%s", song);
         if (!p.chart || p.tier < 0 || p.tier >= EZ2_SONGDB_STEPS)
             continue;
+        if (!ez2_skill_mode(m)) {       /* EZ2CATCH: the score and the letter */
+            if (ez2_skill_put(&s->book, &p))
+                book_save(s);
+            continue;
+        }
         C.db      = db;
         C.exe     = exe;
         C.db_mode = m;
@@ -906,28 +1253,290 @@ static int card_file(const char *uid, char leaf[64], char *path, size_t n)
     return 1;
 }
 
+/* The small file of a card that somebody added to their own. */
+static int added_file(const char *uid, char *path, size_t n)
+{
+    char leaf[64];
+    size_t k;
+
+    if (!card_file(uid, leaf, path, n) || (k = strlen(path)) < 4 || k + 2 > n)
+        return 0;
+    memcpy(path + k - 4, ".card", 6);
+    return 1;
+}
+
+/* The number of the player that `uid` was added to, and that player. 0 = nobody's. */
+static int added_to(const char *uid, char of[EZ2_CARD_UID + 1], ez2_card *c)
+{
+    char leaf[64], path[2048], line[128], id[EZ2_CARD_UID + 1];
+    FILE *f;
+    int ok = 0;
+
+    if (!ez2_card_uid(uid, id) || !added_file(id, path, sizeof path) || !(f = fopen(path, "rb")))
+        return 0;
+    if (fgets(line, sizeof line, f) && strncmp(line, "AddedTo = ", 10) == 0)
+        ok = ez2_card_uid(line + 10, of);
+    fclose(f);
+    return ok && card_file(of, leaf, path, sizeof path) && ez2_card_load(path, c) && ez2_card_also(c, id) >= 0;
+}
+
+/* ---- the phone code (totp.h) ------------------------------------------------------
+ * Every player's secret is at hand, so that a code is looked up in a song too. */
+
+#define CODE_TRIES 5
+#define CODE_WAIT_MS 60000.0
+#define CODES_MAX 1000
+
+static long long code_step(void) { return (long long)time(0) / 30; }
+
+/* `secret` 0: this player has none any more. */
+static void codes_put(const char *uid, const char *secret, int skew)
+{
+    int i;
+    void *more;
+
+    for (i = 0; i < C.codes.n && strcmp(C.codes.of[i].uid, uid) != 0; i++)
+        ;
+    if (!secret) {
+        if (i < C.codes.n)
+            C.codes.of[i] = C.codes.of[--C.codes.n];
+        return;
+    }
+    if (i == C.codes.n) {
+        if (i == CODES_MAX || !(more = realloc(C.codes.of, (size_t)(i + 1) * sizeof *C.codes.of)))
+            return;
+        C.codes.of = more;
+        C.codes.n++;
+    }
+    snprintf(C.codes.of[i].uid, sizeof C.codes.of[i].uid, "%s", uid);
+    snprintf(C.codes.of[i].secret, sizeof C.codes.of[i].secret, "%s", secret);
+    C.codes.of[i].skew = skew;
+}
+
+static void codes_open(void)
+{
+    char dir[2048], (*path)[1024];
+    int i, n;
+
+    if (C.codes.read || !ez2_cfgfile("cards", dir, sizeof dir) || !(path = malloc(CODES_MAX * sizeof *path)))
+        return;
+    C.codes.read = 1;
+    n = ez2_vfs_children_ext(dir, ".ini", path[0], sizeof *path, CODES_MAX);
+    for (i = 0; i < n; i++) {
+        const char *name = strrchr(path[i], '/');
+        char leaf[64];
+        ez2_card c;
+
+        /* the file must be that player's own, and not a copy of it */
+        if (name && ez2_card_load(path[i], &c) &&
+            c.code_uid[0] && ez2_card_leaf(c.code_uid, leaf, sizeof leaf) && strcmp(leaf, name + 1) == 0)
+            codes_put(c.code_uid, c.code_secret, c.code_skew);
+    }
+    free(path);
+}
+
+static void totp_to(int from, const char *key, const char *value)
+{
+    char line[EZ2_CARD_LINE + 1];
+
+    if (ez2_card_msg_totp(line, sizeof line, key, value))
+        ezPluginSendTo(from, line);
+}
+
+/* Somebody typed a code on reader `from`: whose is it? */
+static void code_take(int from, const char *code, int singing)
+{
+    const long long step = code_step();
+    char leaf[64], path[2048], line[EZ2_CARD_LONG + 1];
+    int i, at = 0, who = -1, hits = 0;
+    ez2_card c;
+
+    codes_open();
+    if (ezTimeMsF() < C.codes.until[from]) {
+        totp_to(from, "text", "WAIT A MINUTE");
+        return;
+    }
+    for (i = 0; i < C.codes.n; i++) {
+        int k;
+
+        if (ez2_totp_near(C.codes.of[i].secret, code, step, C.codes.of[i].skew, &k) ||
+            ez2_totp_near(C.codes.of[i].secret, code, step, 0, &k)) {       /* the clock was put right */
+            hits++;
+            who = i;
+            at = k;
+        }
+    }
+    if (hits > 1) {                     /* two players with one code: the next will be another */
+        totp_to(from, "text", "TYPE THE NEXT CODE");
+        return;
+    }
+    if (hits && card_file(C.codes.of[who].uid, leaf, path, sizeof path) && ez2_card_load(path, &c) &&
+        strcmp(c.code_secret, C.codes.of[who].secret) == 0 &&
+        ez2_card_msg_player(line, sizeof line, C.codes.of[who].uid, 0, &c)) {
+        C.codes.bad[from] = 0;
+        C.codes.of[who].skew = at;      /* into the file at the sign-in */
+        ezPluginSendTo(from, line);
+        totp_to(from, "enter", C.codes.of[who].uid);
+        return;
+    }
+    if (++C.codes.bad[from] >= CODE_TRIES) {
+        C.codes.bad[from] = 0;
+        C.codes.until[from] = ezTimeMsF() + CODE_WAIT_MS;
+        ezLogf("card: %d wrong phone codes, the reader has to wait\n", CODE_TRIES);
+        totp_to(from, "text", "WAIT A MINUTE");
+        return;
+    }
+    for (i = 0; !singing && i < C.codes.n; i++)
+        if (ez2_totp_far(C.codes.of[i].secret, code, step, &at)) {
+            ezLogf("card: a phone code would be right %d minutes from now: this PC's clock may be wrong\n", at / 2);
+            totp_to(from, "text", "IS THE PC'S CLOCK RIGHT?");
+            return;
+        }
+    totp_to(from, "text", "WRONG CODE");
+}
+
+/* 1 = has one, 2 = and no card to come back with. */
+static int code_has(const Side *s)
+{
+    return !s->card.code_uid[0] ? 0 : strncmp(s->uid, "E3", 2) == 0 && strlen(s->uid) == 16 ? 2 : 1;
+}
+
+static void link_say(const Side *s, const char *text);
+
+/* Somebody who is in sets one up: the picture, then the code their phone makes of it. */
+static void totp_take(int from, Side *s, const char *code)
+{
+    const long long step = code_step();
+    char uid[EZ2_CARD_UID + 1], uri[160];
+    ez2_card was = s->card;
+    int at = 0, ok;
+
+    if (!code[0]) {
+        s->new_code[0] = 0;
+        if (!ez2_card_uid(s->uid, uid) || !ez2_totp_secret(s->new_secret) ||
+            !ez2_card_totp_uri(uri, sizeof uri, s->card.name, s->new_secret)) {
+            s->new_secret[0] = 0;
+            totp_to(from, "text", "NOT POSSIBLE");
+            return;
+        }
+        totp_to(from, "uri", uri);
+        return;
+    }
+    if (!s->new_secret[0] || !ez2_card_uid(s->uid, uid)) {
+        totp_to(from, "text", "START AGAIN");
+        return;
+    }
+    ok = ez2_totp_near(s->new_secret, code, step, 0, &at);
+    if (!ok && s->new_code[0] && strcmp(code, s->new_code) != 0)
+        ok = ez2_totp_near(s->new_secret, code, step, s->new_skew, &at);
+    if (!ok) {
+        const int far = ez2_totp_far(s->new_secret, code, step, &at);
+
+        if (far) {                      /* one alone may be chance */
+            memcpy(s->new_code, code, sizeof s->new_code);
+            s->new_skew = at;
+        }
+        totp_to(from, "text", far ? "NOW THE NEXT CODE" : "WRONG CODE");
+        return;
+    }
+    codes_open();
+    memcpy(s->card.code_uid, uid, sizeof uid);
+    memcpy(s->card.code_secret, s->new_secret, sizeof s->card.code_secret);
+    s->card.code_skew = at;
+    if (!s->path[0] || !ez2_vfs_makedirs(s->path) || !ez2_card_save(s->path, &s->card)) {
+        s->card = was;
+        totp_to(from, "text", "IT COULD NOT BE SAVED");
+        return;
+    }
+    codes_put(uid, s->card.code_secret, at);
+    s->new_secret[0] = 0;
+    ezLogf("card: a player has a phone code%s\n", at < -2 || at > 2 ? "; this PC's clock is wrong, which is allowed for" : "");
+    totp_to(from, "done", "PHONE CODE READY");
+    link_say(s, 0);
+}
+
+static void link_say(const Side *s, const char *text)
+{
+    char line[EZ2_CARD_LINE + 1];
+    int n = 0;
+
+    while (n < EZ2_CARD_ALSO && s->card.also[n][0])
+        n++;
+    send(s, ez2_card_msg_link(line, sizeof line, n, code_has(s), text), line);
+}
+
+/* Somebody who is in adds a card, or gives up those they added. */
+static void link_take(Side *s, const ez2_card_event *e)
+{
+    char leaf[64], path[2048], own[2048], of[EZ2_CARD_UID + 1], me[EZ2_CARD_UID + 1], text[64];
+    ez2_card was = s->card, c;
+    int i, n;
+
+    if (!e->card[0]) {
+        for (i = 0; i < EZ2_CARD_ALSO && s->card.also[i][0]; i++)
+            if (added_to(s->card.also[i], of, &c) && strcmp(of, s->uid) == 0 && added_file(s->card.also[i], path, sizeof path))
+                remove(path);
+        memset(s->card.also, 0, sizeof s->card.also);
+        if (code_has(s) == 1) {
+            codes_open();
+            codes_put(s->card.code_uid, 0, 0);
+            s->card.code_uid[0] = s->card.code_secret[0] = 0;
+        }
+        save_card(s);
+        ezLogf("card: a player gave up %d added card(s)\n", i);
+        link_say(s, "REMOVED");
+        return;
+    }
+    for (n = 0; n < EZ2_CARD_ALSO && s->card.also[n][0]; n++)
+        ;
+    if (strcmp(e->card, s->uid) == 0 || ez2_card_also(&s->card, e->card) >= 0) {
+        link_say(s, "YOURS ALREADY");
+    } else if (added_to(e->card, of, &c) || (card_file(e->card, leaf, own, sizeof own) && ez2_card_load(own, &c))) {
+        link_say(s, "IT HAS A PROFILE ALREADY");
+    } else if (n == EZ2_CARD_ALSO) {
+        link_say(s, "NO ROOM FOR MORE");
+    } else {
+        /* the small file first: without the other it is void */
+        const int k = ez2_card_uid(s->uid, me) ? snprintf(text, sizeof text, "AddedTo = %s\n", me) : 0;
+        int ok = k > 0 && s->path[0] && added_file(e->card, path, sizeof path) && ez2_vfs_makedirs(path) &&
+                 ez2_savefile_write(path, text, (size_t)k);
+
+        if (ok) {
+            memcpy(s->card.also[n], e->card, sizeof s->card.also[n]);
+            ok = ez2_card_save(s->path, &s->card);
+        }
+        if (!ok)
+            s->card = was;
+        ezLogf("card: %s\n", ok ? "a player added a card" : "an added card could not be saved");
+        link_say(s, ok ? "CARD ADDED" : "IT COULD NOT BE SAVED");
+    }
+}
+
 /* A card is on reader `from`, which waits for this before it says that nobody has
  * made a profile with it. An older one passes over the answer. */
 static void player_tell(int from, const char *uid)
 {
-    char leaf[64], path[2048], line[EZ2_CARD_LONG + 1];
+    char leaf[64], path[2048], line[EZ2_CARD_LONG + 1], of[EZ2_CARD_UID + 1];
     ez2_card c;
 
-    if (card_file(uid, leaf, path, sizeof path) &&
-        ez2_card_msg_player(line, sizeof line, uid, ez2_card_load(path, &c) ? &c : 0))
+    if (added_to(uid, of, &c) ? ez2_card_msg_player(line, sizeof line, of, uid, &c)
+        : card_file(uid, leaf, path, sizeof path) &&
+          ez2_card_msg_player(line, sizeof line, uid, 0, ez2_card_load(path, &c) ? &c : 0))
         ezPluginSendTo(from, line);
 }
 
 /* One of the players a reader has. */
 static void player_learn(const ez2_card_event *e)
 {
-    char leaf[64], path[2048];
+    char leaf[64], path[2048], of[EZ2_CARD_UID + 1];
     ez2_card c;
     int k, known;
 
     for (k = 0; k < EZ2_PLAYERS; k++)
         if (C.side[k].in && strcmp(C.side[k].uid, e->uid) == 0)
             return;                     /* playing: the sign-in said it */
+    if (added_to(e->uid, of, &c))
+        return;                         /* a profile from before it was added */
     if (!card_file(e->uid, leaf, path, sizeof path) || !path[0])
         return;
     known = ez2_card_load(path, &c);
@@ -942,7 +1551,7 @@ static void sign_in(Side *s, const ez2_card_event *e)
 {
     Side *other = &C.side[s == C.side];
     char leaf[64], text[64], path[2048], line[EZ2_CARD_LONG + 1];
-    int known, stale;
+    int known, stale, i;
 
     if (s->in && strcmp(s->uid, e->uid) == 0)
         return;
@@ -953,6 +1562,10 @@ static void sign_in(Side *s, const ez2_card_event *e)
     snprintf(s->path, sizeof s->path, "%s", path);
     snprintf(s->uid, sizeof s->uid, "%s", e->uid);
     known = ez2_card_load(s->path, &s->card);
+    s->new_secret[0] = 0;
+    for (i = 0; i < C.codes.n; i++)
+        if (strcmp(C.codes.of[i].uid, s->card.code_uid) == 0)
+            s->card.code_skew = C.codes.of[i].skew;
     /* A reader that shares its players, and had not heard of this one's last credit:
      * the answer to its tap came too late. */
     stale = known && e->has_pin && e->plays <= s->card.reader.plays;
@@ -960,7 +1573,7 @@ static void sign_in(Side *s, const ez2_card_event *e)
         memcpy(s->opts.v, s->card.reader.opts, sizeof s->opts.v);
         s->opts.have = 1;
         ez2_card_give(&s->card, &s->opts);
-        send(s, ez2_card_msg_player(line, sizeof line, e->uid, &s->card), line);
+        send(s, ez2_card_msg_player(line, sizeof line, e->uid, 0, &s->card), line);
     } else {
         s->opts = e->opts;
         ez2_card_take(&s->card, &s->opts);
@@ -987,9 +1600,12 @@ static void sign_in(Side *s, const ez2_card_event *e)
     s->cover_new = 0;
     cover_say(s);
     book_open(s, leaf);
+    rivals_open(s);
     s->shown = s->card.search;
     s->looks = 0;
     find_all(s);
+    link_say(s, 0);
+    rivals_say(s, -1);
     toast(text);
     chime();
 }
@@ -1043,6 +1659,10 @@ static void take_line(int from, const char *line)
         player_tell(from, e.uid);
         return;
     }
+    if (e.what == EZ2_CARD_CODE) {
+        code_take(from, e.code, 0);
+        return;
+    }
     if (e.what == EZ2_CARD_PLAYER) {
         player_learn(&e);
         return;
@@ -1073,6 +1693,14 @@ static void take_line(int from, const char *line)
     } else if (s->in && strcmp(s->uid, e.uid) == 0) {
         if (e.what == EZ2_CARD_SIGNOUT) {
             sign_out(s, 0);
+        } else if (e.what == EZ2_CARD_LINK) {
+            link_take(s, &e);
+        } else if (e.what == EZ2_CARD_TOTP) {
+            totp_take(from, s, e.code);
+        } else if (e.what == EZ2_CARD_RIVALLIST) {
+            rival_rows(s, e.at);
+        } else if (e.what == EZ2_CARD_RIVAL) {
+            rival_take(s, e.card, e.show);
         } else if (e.what == EZ2_CARD_OPTIONS && e.opts.have) {
             /* changed on the reader's screen: at the next select */
             s->opts = e.opts;
@@ -1118,6 +1746,8 @@ void cards_close(void)
     if (C.snd)
         ezSoundFree(C.snd);
     free(C.find.bpm);
+    free(C.codes.of);
+    free(C.known.of);
     memset(&C, 0, sizeof C);
 }
 
@@ -1164,6 +1794,8 @@ void cards_tick(void)
             C.ask[k] = 0;
             if (ez2_card_msg_players(line, sizeof line))
                 ezPluginSendTo(k, line);
+            totp_to(k, "on", "1");
+            codes_open();
         }
     while (C.fake && ezCardKeyTake())
         fake_tap();
@@ -1430,6 +2062,8 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
             C.ask[from] = 1;
         } else if (e.what == EZ2_CARD_TAP) {
             player_tell(from, e.uid);   /* one small file, and somebody waits */
+        } else if (e.what == EZ2_CARD_CODE) {
+            code_take(from, e.code, 1);
         } else if (e.what == EZ2_CARD_PLAYER) {
             C.ask[from] = 1;            /* these can: again at the next menu */
         } else if (C.nwait < WAITING) {

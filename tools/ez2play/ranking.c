@@ -5,7 +5,10 @@
  */
 #include "ez2play.h"
 
+#include "../../ez2/cfgdir.h"
+#include "../../ez2/rankgrade.h"
 #include "../../ez2/screenspec.h"
+#include "../../ez2/vfs.h"
 
 /* THE ART BY ROLE (screens/ranking.ini, ez2/screenspec.h): every themeable path
  * this file opens goes through SR(), which answers the manifest's path for
@@ -15,6 +18,40 @@
 static ez2_screen_spec *g_spec;
 #define SR(lit) screen_role_ref(g_spec, (lit))
 
+
+/* ---- the letters of the machine's scores (ez2/rankgrade.h): read once, written with each */
+
+static ez2_rankgrades g_grades;
+static int            g_grades_read;
+
+static int grades_open(char *path, size_t n)
+{
+    if (ez2_faithful() || !ez2_cfgfile("rankgrades.txt", path, n))
+        return 0;
+    if (!g_grades_read)
+        ez2_rankgrades_load(&g_grades, path);
+    g_grades_read = 1;
+    return 1;
+}
+
+void rank_grade_put(const char *mode, const char *key, int tier, int score, int grade, const ez2_ranking *t)
+{
+    char path[2048];
+
+    if (grades_open(path, sizeof path) && ez2_rankgrades_put(&g_grades, mode, key, tier, score, grade, t) &&
+        (!ez2_vfs_makedirs(path) || !ez2_rankgrades_save(&g_grades, path)))
+        fprintf(stderr, "ranking: the letter of a score could not be saved (%s)\n", path);
+}
+
+void rank_grades(const char *mode, const char *key, int tier, const ez2_ranking *t, int out[EZ2_RANK_SLOTS])
+{
+    char path[2048];
+    int i;
+    const int on = grades_open(path, sizeof path);
+
+    for (i = 0; i < EZ2_RANK_SLOTS; i++)
+        out[i] = on ? ez2_rankgrades_of(&g_grades, mode, key, tier, t->slots[i].score) : 0;
+}
 
 void rank_art_load(RankArt *a)
 {

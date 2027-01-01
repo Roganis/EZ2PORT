@@ -401,6 +401,16 @@ int ez2_select_tier_step(int tier, int dir, const int have[4])
     return g - 1;
 }
 
+int ez2_select_tier_next(int tier, int dir, const int have[4])
+{
+    int k;
+
+    for (k = tier + (dir > 0 ? 1 : -1); k >= 0 && k < 4; k += dir > 0 ? 1 : -1)
+        if (have[k])
+            return k;
+    return tier;
+}
+
 int ez2_select_tier_clamp(int *tier, const int have[4])
 {
     int g = *tier + 1, chart = 0;       /* f_20c6d4: 0, 1, 3, 4 */

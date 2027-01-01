@@ -11,7 +11,8 @@ This program has nothing of the original game in it: its pictures are drawn by `
 | LCDWIKI **ES3C28P** board | ESP32-S3 with 16 MB flash and 8 MB PSRAM, a 2.8" 240x320 screen (ILI9341V) and touch (FT6336G). Another board needs changes in `main/display_config.h`, `main/lcd.cpp` and `main/touch.cpp` |
 | **PN532** NFC module (V3) | the kind with two small switches that choose I2C or SPI |
 | 6 wires, a USB cable | the cable must carry data, not only power |
-| NFC cards | any the PN532 can read: MIFARE, NTAG, most transport cards. Nothing is written to them |
+| Cards | MIFARE, NTAG, most transport cards, and FeliCa: Suica, PASMO, e-amusement with the Amusement IC logo. Nothing is written to them. Older e-amusement cards (ISO 15693) are beyond a PN532 |
+| or a phone | an Android one with the app in [`phone`](phone): its own number is another at each tap. Any phone, an iPhone too, can sign in with a phone code (below) |
 
 ## The case
 
@@ -71,15 +72,22 @@ In `ez2port/settings.ini`, set `CardReader = auto`, or the port's name. On Linux
 2. Next time, tap it and enter the PIN.
 3. OPTIONS has the player's options. COVER, COMBO has the lane cover, the lift, and how much of the combo and the judgement is seen.
 4. SEARCH moves the song list to your own tab, and finds songs by level, BPM, group (HOT or the others, as the rank has them), first letter, and what you have cleared. SHOW puts them in that tab.
-5. While a song plays, the screen is four bars for those: slide a finger on one to change it, tap it to turn it off or on.
+5. CARDS adds another card or a phone to your profile, four at most: all open it, with the same PIN. REMOVE gives up those you added; the first one stays. A card that has a profile of its own cannot be added.
+6. PHONE CODE, in CARDS, is a way in with nothing to tap: scan the picture with any authenticator app, press SCANNED and type the six digits the app shows. From then on, press PHONE CODE on the waiting screen and type the digits of the moment: they say who you are, with no PIN. Somebody with no card at all starts there too, with NEW PLAYER.
+7. RIVALS has the other players of your game, by name. Tap up to three: in the song list, FX4 then has their best scores and letters beside yours and the machine's. Tap one again to leave them out.
+8. While a song plays, the screen is four bars for those: slide a finger on one to change it, tap it to turn it off or on.
 
 For two players, use two readers: on each, open RECENT and tap PLAYER 1 or PLAYER 2. A profile made on one works on the other: the game passes them on when a card is tapped. The [wiki](https://github.com/Roganis/EZ2PORT/wiki/Player-Cards) has the rest.
 
-A reader keeps 64 players in its own memory, and the game keeps them all in `ez2port/cards`, with a hash of each PIN. **It is a convenience, not a lock**: a 4-digit PIN can be guessed by anybody who has the reader or that folder, and a card's number can be copied.
+A reader keeps 64 players in its own memory, and the game keeps them all in `ez2port/cards`, with a hash of each PIN. **It is a convenience, not a lock**: a 4-digit PIN can be guessed by anybody who has the reader or that folder, and a card's number can be copied. The secret of a phone code is in that folder as it is.
 
 | On the screen | Meaning |
 |---|---|
 | CARD READER NOT FOUND | the PN532 does not answer: check its switches, the wires and 3V3 |
+| USE THE PHONE APP | a phone without the app, or a bank card: its number is another each time, so it cannot be anybody's card |
+| IS THE PC'S CLOCK RIGHT? | the code would be right at another time. A phone code needs the PC's clock; one that is always wrong by as much, or in another time zone, was allowed for as the code was set up |
+| NOW THE NEXT CODE | the PC's clock is off: wait for the app's next digits, and type those |
+| WAIT A MINUTE | five wrong codes, one after the other |
 | TOUCH NOT WORKING | the touch panel does not answer; it is tried again by itself |
 | everything upside down, in a case of your own | set `LCD_FLIP` to `false` in `main/display_config.h` and build it |
 
@@ -95,6 +103,7 @@ The first build fetches the touch driver.
 
 - **The screens:** `main/ui.cpp`. `sh art/sim/sim.sh OUT` plays through them all on a PC and leaves pictures of them in `OUT`.
 - **Pictures and letters:** `python3 art/assets.py` makes `main/assets.bin` and `main/assets.h`.
+- **The phone app:** `phone/build.sh OUT.apk`, with the Android SDK. It needs no Gradle.
 - **The link to the game:** `main/link.h`. Lines of JSON, `@NFC` to the game and `@CMD` from it, as in [Plugins](https://github.com/Roganis/EZ2PORT/wiki/Plugins).
 - **Speed:** the wire to the screen carries about half a picture in a 60th of a second, so only the 8x8 tiles that changed are drawn and sent (`main/gfx.cpp`).
 

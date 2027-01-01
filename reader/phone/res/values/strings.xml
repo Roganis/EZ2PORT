@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">EZ2PORT Card</string>
+    <string name="title">PLAYER CARD</string>
+    <string name="ready">Hold the back of the phone against the reader.\nThe screen must be on. This app does not have to be open.</string>
+    <string name="off">NFC is off. Tap here to turn it on.</string>
+    <string name="none">This phone cannot act as a card.</string>
+    <string name="read">Read by the card reader.</string>
+    <string name="note">Your name, PIN and scores are on the game, not in this phone.</string>
+    <string name="save">Export</string>
+    <string name="bring">Import</string>
+    <string name="saved">Card saved. Keep the file to yourself: whoever has it has your card.</string>
+    <string name="not_saved">The card could not be saved.</string>
+    <string name="no_card">There is no player card in that file.</string>
+    <string name="sure">Use card %1$s on this phone?\n\nIt replaces the one this phone has now. Export that one first if you still use it.</string>
+    <string name="brought">This phone is now that card.</string>
+</resources>

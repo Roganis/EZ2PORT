@@ -2350,13 +2350,15 @@ static int second_chart(const char *path, const char *first, const char *exe,
  * session the write waits for the name (main.c). `above` is the other
  * player's score that goes on this table first, -1 for none. */
 static int rank_place(const PlayOpts *o, ez2_mode mode, ez2_tier tier, const char *key,
-                      const ez2_score *sc, const char *name, int above, ez2_ranking *table)
+                      const ez2_score *sc, long notes, const char *name, int above, ez2_ranking *table)
 {
     const char *m = ez2_mode_name(mode);
     int place;
 
     if (o->save && !o->defer_rank && !sc->failed) {   /* a dead gauge writes nothing (main.c) */
         place = ez2_ranking_submit(o->root, m, key, (int)tier, name, (int)sc->score, table);
+        if (place >= 0)
+            rank_grade_put(m, key, (int)tier, (int)sc->score, ez2_score_grade(sc, notes) + 1, table);
     } else {
         /* The table is read, sorted (@0x450690 normalises every table
          * it opens) and the score PLACED against it without writing:
@@ -6403,15 +6405,15 @@ pass_end:
          * chart the lower below the higher, as two stages would leave it. */
         second = duo && !sc2.failed && !ez2_faithful();
         if (second && id2.tier == id.tier && (sc.failed || sc2.score > sc.score)) {
-            res->place2 = rank_place(o, id.mode, id2.tier, rank_key, &sc2,
+            res->place2 = rank_place(o, id.mode, id2.tier, rank_key, &sc2, total_p2,
                                      o->p2_name ? o->p2_name : player, -1, &res->table2);
-            res->place = rank_place(o, id.mode, id.tier, rank_key, &sc, player,
+            res->place = rank_place(o, id.mode, id.tier, rank_key, &sc, duo ? total_notes - total_p2 : total_notes, player,
                                     res->place2 >= 0 ? (int)sc2.score : -1, &res->table);
         } else {
-            res->place = rank_place(o, id.mode, id.tier, rank_key, &sc, player, -1,
+            res->place = rank_place(o, id.mode, id.tier, rank_key, &sc, duo ? total_notes - total_p2 : total_notes, player, -1,
                                     &res->table);
             if (second)
-                res->place2 = rank_place(o, id.mode, id2.tier, rank_key, &sc2,
+                res->place2 = rank_place(o, id.mode, id2.tier, rank_key, &sc2, total_p2,
                                          o->p2_name ? o->p2_name : player,
                                          id2.tier == id.tier && !sc.failed &&
                                          res->place >= 0 ? (int)sc.score : -1,

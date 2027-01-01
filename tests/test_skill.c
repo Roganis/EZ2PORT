@@ -180,12 +180,32 @@ static void test_file(const char *path)
     p.grade = 2;
     p.ach = 5;
     check(ez2_skill_put(&a, &p) && a.p[1].ach == 5 && a.p[1].grade == 3 && !ez2_skill_put(&a, &p), "a better one with a lower rank does not lower it");
+    p.ach = 1;
+    p.score = 150000;
+    check(ez2_skill_put(&a, &p) && a.p[1].ach == 5 && a.p[1].score == 150000, "a better score with a lower rate: the score is kept");
+    p.score = 149999;
+    check(!ez2_skill_put(&a, &p) && a.p[1].score == 150000, "...and no lower one");
+    p = play("fruit", 1, 0, 1);
+    p.mode = EZ2_MODE_CATCH;
+    p.score = 7;
+    check(ez2_skill_kept(EZ2_MODE_CATCH) && !ez2_skill_mode(EZ2_MODE_CATCH) && ez2_skill_put(&a, &p), "EZ2CATCH's are kept and have no rank");
+    check(ez2_skill_lost(&a, EZ2_MODE_STREET, "a hard one", 2) && !ez2_skill_lost(&a, EZ2_MODE_STREET, "A HARD ONE", 2) && a.nfail == 1, "a stage lost is kept once");
+    check(!ez2_skill_lost(&a, EZ2_MODE_CATCH, "fruit", 1), "...and not of a chart that was cleared");
+    a.p[1].all = 1;
     a.mode = EZ2_MODE_STREET;
     a.pts[EZ2_MODE_STREET] = 1234;
     a.max[EZ2_MODE_STREET] = 81900;
     check(ez2_skill_save(path, &a) && ez2_skill_load(path, &b), "saved and read");
-    check(b.n == 2 && !memcmp(a.p, b.p, 2 * sizeof *a.p) && b.mode == a.mode && !memcmp(a.pts, b.pts, sizeof a.pts) &&
+    check(b.n == 3 && !memcmp(a.p, b.p, 3 * sizeof *a.p) && b.mode == a.mode && !memcmp(a.pts, b.pts, sizeof a.pts) &&
           !memcmp(a.max, b.max, sizeof a.max), "...the same");
+    check(b.nfail == 1 && b.fail[0].tier == 2 && b.fail[0].mode == EZ2_MODE_STREET && strcmp(b.fail[0].key, "a hard one") == 0, "the lost one too");
+    p = play("a hard one", 2, 10, 1);
+    ez2_skill_put(&b, &p);
+    check(ez2_skill_save(path, &b), "cleared since");
+    ez2_skill_free(&a);
+    check(ez2_skill_load(path, &a) && !a.nfail && a.n == 4 && a.p[1].all, "...it is no longer lost");
+    check(ez2_skill_find(&b, EZ2_MODE_CATCH, "FRUIT", 1) == &b.p[2] && !ez2_skill_find(&b, EZ2_MODE_CATCH, "fruit", 0) &&
+          !ez2_skill_find(&b, EZ2_MODE_STREET, "fruit", 1), "a chart's play is found");
     ez2_skill_free(&a);
     ez2_skill_free(&b);
     remove(path);

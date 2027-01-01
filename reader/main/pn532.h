@@ -31,11 +31,19 @@ typedef enum {
     PN532_ERR_SPI,
 } pn532_status_t;
 
+typedef enum {
+    PN532_CARD = 0,         /* ISO 14443-A: MIFARE, NTAG...                       */
+    PN532_FELICA,           /* Suica, PASMO, e-amusement with the Amusement IC    */
+    PN532_PHONE,            /* a phone with the card app, which says its own id   */
+    PN532_PASSING,          /* a phone or a bank card whose id is another each time */
+} pn532_tech_t;
+
 typedef struct {
-    uint8_t size;           /* 4, 7 or 10 */
+    uint8_t size;           /* 4, 7 or 10; 8 for FeliCa and the card app */
     uint8_t uid_byte[10];
     uint8_t sak;            /* SEL_RES */
     uint16_t atqa;          /* SENS_RES */
+    uint8_t tech;           /* pn532_tech_t */
 } pn532_uid_t;
 
 typedef struct {
@@ -62,8 +70,9 @@ bool           pn532_selftest(void);
  * a dead link far better than any decoded status can. */
 void           pn532_diagnose(void);
 
-/* Looks for one ISO 14443-A target. Returns TIMEOUT when the field is
- * empty, which is the normal idle result. */
+/* Looks for one card: ISO 14443-A, then FeliCa. A phone is asked for the card
+ * app (reader/phone in the port). Returns TIMEOUT when the field is empty,
+ * which is the normal idle result. */
 pn532_status_t pn532_read_uid(pn532_uid_t *uid);
 
 bool           pn532_card_present(void);
@@ -72,7 +81,7 @@ bool           pn532_card_present(void);
 void           pn532_release(void);
 
 const char    *pn532_status_str(pn532_status_t s);
-const char    *pn532_picc_type_str(uint8_t sak);
+const char    *pn532_kind_str(const pn532_uid_t *uid);
 
 #ifdef __cplusplus
 }

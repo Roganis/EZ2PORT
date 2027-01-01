@@ -15,4 +15,4 @@ typedef pn532_status_t nfc_status_t;
 #define nfc_read_uid        pn532_read_uid
 #define nfc_release         pn532_release
 #define nfc_status_str      pn532_status_str
-#define nfc_picc_type_str   pn532_picc_type_str
+#define nfc_kind_str        pn532_kind_str

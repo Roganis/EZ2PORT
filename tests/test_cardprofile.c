@@ -221,25 +221,25 @@ static void test_lines(void)
 /* A player from one reader to the other, by way of the file. */
 static void test_shared(const char *path)
 {
+    int i;
     static const char pin[] = "00112233445566778899aabbccddeeff";
     char said[600], line[EZ2_CARD_LONG + 1];
     ez2_card_event e;
     ez2_card c, d;
-    int i;
 
     check(ez2_card_msg_players(line, sizeof line) && strcmp(line, "{\"cmd\":\"players\"}\n") == 0, "a reader is asked for its players");
     snprintf(said, sizeof said, "{\"ev\":\"player\",\"uid\":\"04A2\",\"name\":\"ALICE IN CHAINS\",\"pin\":\"%s\",\"plays\":3,"
              "\"opts\":{\"NoteArrange\":2,\"NoteSkin\":5},\"skins\":{\"StreetMix\":4}}", pin);
     check(ez2_card_event_parse(said, &e) && e.what == EZ2_CARD_PLAYER && e.has_pin && strcmp(e.pin, pin) == 0 && e.plays == 3, "a player is read");
     ez2_card_defaults(&c);
-    check(ez2_card_msg_player(line, sizeof line, "04A2", &c) && strcmp(line, "{\"cmd\":\"player\",\"uid\":\"04A2\"}\n") == 0,
+    check(ez2_card_msg_player(line, sizeof line, "04A2", 0, &c) && strcmp(line, "{\"cmd\":\"player\",\"uid\":\"04A2\"}\n") == 0,
           "nobody's card is said to be");
     check(ez2_card_learn(&c, &e, 0) && strcmp(c.name, "ALICE IN") == 0 && c.note_skin == 5 && c.style[EZ2_MODE_STREET] == 3, "one that is new is taken whole");
     check(!ez2_card_learn(&c, &e, 1), "...once");
     remove(path);
     check(ez2_card_save(path, &c) && ez2_card_load(path, &d) && d.reader.plays == 3 && strcmp(d.reader.pin, pin) == 0 &&
           strcmp(d.reader.name, "ALICE IN CHAINS") == 0 && d.reader.opts[EZ2_CARDOPT_ORDER] == 2, "the file has it");
-    check(ez2_card_msg_player(line, sizeof line, "04A2", &d) &&
+    check(ez2_card_msg_player(line, sizeof line, "04A2", 0, &d) &&
           strcmp(line, "{\"cmd\":\"player\",\"uid\":\"04A2\",\"name\":\"ALICE IN CHAINS\",\"pin\":\"00112233445566778899aabbccddeeff\","
                        "\"plays\":3,\"opts\":{\"NoteArrange\":2,\"NoteSkin\":5},\"skins\":{\"StreetMix\":4}}\n") == 0, "...and the other reader hears it");
     e.plays = 7;
@@ -257,7 +257,42 @@ static void test_shared(const char *path)
     d.note_skin = 11;
     snprintf(d.reader.name, sizeof d.reader.name, "ABCDEFGHIJKLMNOPQRST");
     d.reader.plays = 1000000;
-    check(ez2_card_msg_player(line, sizeof line, "0102030405060708090A", &d) > 0, "the longest there is fits");
+    check(ez2_card_msg_player(line, sizeof line, "0102030405060708090A", 0, &d) > 0, "the longest there is fits");
+    check(ez2_card_msg_player(line, sizeof line, "0102030405060708090A", "1112131415161718191A", &d) > 0, "...with the card that was added");
+    ez2_card_defaults(&c);
+    check(ez2_card_uid("e2010203040506ff\n", c.also[0]) && strcmp(c.also[0], "E2010203040506FF") == 0, "a card's number, in capitals");
+    check(!ez2_card_uid("E20102030", c.also[1]) && !ez2_card_uid("E2", c.also[1]) && !ez2_card_uid("E2010203../../x", c.also[1]) &&
+          !ez2_card_uid("0102030405060708090A0B", c.also[1]) && !c.also[1][0], "and what is none");
+    check(ez2_card_save(path, &c) && ez2_card_load(path, &d) && ez2_card_also(&d, "E2010203040506FF") == 0 && ez2_card_also(&d, "04A2") < 0 && !d.also[1][0],
+          "the cards a player added are kept");
+    check(ez2_card_event_parse("{\"ev\":\"link\",\"uid\":\"04A2\",\"card\":\"E2010203040506ff\"}", &e) && e.what == EZ2_CARD_LINK &&
+          strcmp(e.card, "E2010203040506FF") == 0, "one more card");
+    check(ez2_card_event_parse("{\"ev\":\"link\",\"uid\":\"04A2\",\"drop\":1}", &e) && e.what == EZ2_CARD_LINK && !e.card[0], "no more of them");
+    check(!ez2_card_event_parse("{\"ev\":\"link\",\"uid\":\"04A2\",\"card\":\"x\"}", &e), "neither");
+    ez2_card_defaults(&c);
+    snprintf(c.code_uid, sizeof c.code_uid, "E301020304050607");
+    memset(c.code_secret, 'B', EZ2_TOTP_SECRET);
+    c.code_skew = -241;
+    check(ez2_card_save(path, &c) && ez2_card_load(path, &d) && strcmp(d.code_uid, c.code_uid) == 0 && strcmp(d.code_secret, c.code_secret) == 0 && d.code_skew == -241,
+          "the phone code is kept");
+    check(ez2_card_event_parse("{\"ev\":\"code\",\"code\":\"012345\"}", &e) && e.what == EZ2_CARD_CODE && strcmp(e.code, "012345") == 0, "a code, from nobody yet");
+    check(!ez2_card_event_parse("{\"ev\":\"code\",\"code\":\"12345\"}", &e) && !ez2_card_event_parse("{\"ev\":\"code\"}", &e), "five digits are none");
+    check(ez2_card_event_parse("{\"ev\":\"totp\",\"uid\":\"04A2\",\"new\":1}", &e) && e.what == EZ2_CARD_TOTP && !e.code[0] && strcmp(e.uid, "04A2") == 0, "a secret is wanted");
+    check(ez2_card_event_parse("{\"ev\":\"totp\",\"uid\":\"04A2\",\"code\":\"999999\"}", &e) && strcmp(e.code, "999999") == 0, "and its first code");
+    check(!ez2_card_event_parse("{\"ev\":\"totp\",\"uid\":\"04A2\"}", &e) && !ez2_card_event_parse("{\"ev\":\"totp\",\"new\":1}", &e), "neither, and nobody");
+    memset(d.name, '!', sizeof d.name - 1);
+    d.name[sizeof d.name - 1] = 0;
+    check(ez2_card_totp_uri(line, sizeof line, d.name, c.code_secret) <= 106 && strstr(line, "EZ2PORT:%21%21") && strstr(line, "?secret=BBBB"), "the longest name fits the reader's picture");
+    ez2_card_defaults(&c);
+    for (i = 0; i < EZ2_CARD_RIVALS; i++)
+        snprintf(c.rival[i], sizeof c.rival[i], "07e0f68124bbd4c%d", i);
+    check(ez2_card_save(path, &c) && ez2_card_load(path, &d) && !memcmp(c.rival, d.rival, sizeof c.rival), "the rivals are kept");
+    check(ez2_card_event_parse("{\"ev\":\"rivals\",\"uid\":\"04A2\",\"at\":5}", &e) && e.what == EZ2_CARD_RIVALLIST && e.at == 5, "the players are wanted");
+    check(ez2_card_event_parse("{\"ev\":\"rival\",\"uid\":\"04A2\",\"who\":\"07e0f68124bbd4c6\",\"on\":1}", &e) && e.what == EZ2_CARD_RIVAL &&
+          e.show && strcmp(e.card, "07e0f68124bbd4c6") == 0, "one is a rival");
+    check(!ez2_card_event_parse("{\"ev\":\"rival\",\"uid\":\"04A2\",\"who\":\"../../07e0f68124\",\"on\":1}", &e), "a name that is no player's is none");
+    check(ez2_card_msg_rival_row(line, sizeof line, 3, "07e0f68124bbd4c6", "A\"B", 1) &&
+          strcmp(line, "{\"cmd\":\"rivalrow\",\"at\":3,\"who\":\"07e0f68124bbd4c6\",\"name\":\"A\\\"B\",\"is\":1}\n") == 0, "a reader is told of one");
     remove(path);
 }
 

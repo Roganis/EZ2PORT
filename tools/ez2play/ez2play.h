@@ -370,6 +370,25 @@ typedef struct {
     EzTexture *disc;
 } SelectRowTex;
 
+/* A line of the scores a card's player sees. */
+#define SCORE_ROWS 6            /* five, and one more with two players on two charts */
+typedef struct {
+    int  kind;                  /* 0 the machine's best, 1 a player's own, 2 a rival's */
+    int  side;                  /* whose: 0 or 1; -1 = one player is in, and it need not be said */
+    char name[EZ2_RANK_NAME + 1];
+    int  tier;                  /* of which chart, where there are two; -1 = of the one */
+    int  score, grade;          /* 0 = none; not known */
+    int  ahead;                 /* a rival's: this much more than the player, or less; 0 where there are not two scores */
+} ScoreRow;
+
+/* The chart a player has chosen: its file, the machine's table, sorted, and its letters. */
+typedef struct {
+    const char *path;
+    int         tier;
+    ez2_ranking t;
+    int         grade[EZ2_RANK_SLOTS];
+} ScoreChart;
+
 typedef struct {
     int             cursor;                  /* index into db->entries */
     int             tier;                    /* the tier the cursor sits on */
@@ -563,6 +582,11 @@ typedef struct {
     ez2_ranking     songrank;                /* the keys pages' five rows */
     int             songrank_for;            /* cursor it holds; -1 */
     int             songrank_tier;           /* and the tier */
+    int             songrank_tier2;          /* and 2P's */
+    int             songrank_grade[EZ2_RANK_SLOTS];  /* the letters, 0 = not known */
+    unsigned        songrank_turn;           /* cards_scores_turn() then */
+    ScoreRow        score[SCORE_ROWS];       /* what a card's player sees instead (scorebar.c) */
+    int             scores;                  /* 0 = nobody is signed in */
     /* THE OPTION LAYER - f_20c6bc @0x20c6bc, toggled by FX1. While it is up
      * FX2/FX3/FX4 are the three player options instead of the category
      * pager; the counters are the game's own (cardreader/03). */
@@ -643,7 +667,7 @@ typedef struct {
     int             opt_plate_own;  /* it shows the one with 1P's keys */
     EzTexture      *hint[4];        /* the two lines that take turns, each with its mask */
     EzTexture      *hint_none;      /* what the layout has in their place */
-    float           hint_w[2];      /* how far each goes on, its gap included */
+    float           hint_w[2];      /* where each one's ink ends in its tile */
     int             hint_off;       /* this layout's own is out */
     int             hint_tried;     /* -1: there is none, the layout's own stays */
     /* 2P'S OWN DIFFICULTY, the port's: the original has one column for the
@@ -695,6 +719,7 @@ typedef struct {
     int  place;
     int  score;
     int  side;              /* whose: 0 1P, 1 2P */
+    int  grade;             /* its letter, 1 = F .. 11 = S4 */
 } PendingName;
 
 /* THE RANKING SCREEN IS NAME ENTRY - the game's flow, per the owner: the
@@ -983,6 +1008,17 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
 /* The last song and player `p`'s rank, in tenths of a point (any may be null): what
  * the play is worth by itself, and the rank before and after it. 0 = it is in none. */
 int  cards_rank_brought(int p, int *song, int *was, int *now, int *max);
+/* The scores on a song that who is signed in looks at, each on the chart they have chosen;
+ * 0 = nobody is. `of`: 1P's and 2P's. */
+int  cards_scores(ez2_mode m, const char *song, const ScoreChart of[EZ2_PLAYERS], ScoreRow *out);
+/* What player `p` has done on every chart of a list, EZ2_SONGDB_STEPS a song, or 0 without
+ * a card: a lamp, and the best letter from bit 2 on. */
+enum { LAMP_NONE, LAMP_FAILED, LAMP_CLEAR, LAMP_ALL };
+const unsigned char *cards_marks(int p, ez2_mode m, const ez2_songdb *db);
+unsigned cards_scores_turn(void);       /* another number when those may be others */
+/* The letter of a score that went into the machine's table (ez2/rankgrade.h), and the five of a table. */
+void rank_grade_put(const char *mode, const char *key, int tier, int score, int grade, const ez2_ranking *t);
+void rank_grades(const char *mode, const char *key, int tier, const ez2_ranking *t, int out[EZ2_RANK_SLOTS]);
 /* Player 1's last song in this mode, or 0, and the category it was picked in,
  * EZ2_TAB_PLAYER for their own tab. */
 const char *cards_last_song(const char *mode_name, int *cat);
@@ -1143,7 +1179,12 @@ unsigned   rankbar_lit(unsigned rgb, float a);
 /* A chart's tempo in the song select (bpmbar.c): every frame, `path` "" for none;
  * `show` 1 is all of it, 0 or less none. */
 void bpmbar_draw(const struct ez2_screen_spec *spec, const char *path, ez2_mode mode, float x, float y, float show);
+int  bpmbar_range(const char *path, float *lo, float *hi);
 void bpmbar_close(void);
+/* scorebar.c: the window for them, `in` 0..1 of its way; and a letter, `size` high. */
+void scorebar_draw(const struct ez2_screen_spec *spec, const ScoreRow *row, int n, float in, float light);
+void scorebar_letter(const struct ez2_screen_spec *spec, int grade, float x, float y, float size, float light);
+void scorebar_close(void);
 EzTexture   *screen_texture_open(const struct ez2_screen_spec *s, const char *mode_name, const char *role, const char *fallback, const char *arg);
 /* The manifest hot reload (screens.c): the active spec, and the tick the
  * frame pacer gives it. */

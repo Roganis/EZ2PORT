@@ -103,7 +103,10 @@ static void rank_write(const char *root, const PendingName *p, const char *name)
     if (at == EZ2_RANKING_NOT_SAVED)
         fprintf(stderr, "ranking: the score on %s could not be saved\n", p->key);
     else if (at >= 0)
+    {
+        rank_grade_put(p->mode, p->key, p->tier, p->score, p->grade, &t);
         ranking_print(&t, at, p->key);
+    }
     else
         printf("ranking: %s has as good a score on %s already\n", name, p->key);
 }
@@ -2319,6 +2322,7 @@ tables_done:
                             p->place = res.place;
                             p->score = (int)res.sc.score;
                             p->side = 0;
+                            p->grade = ez2_score_grade(&res.sc, res.duo ? res.t1 : res.total_notes) + 1;
                         }
                         if (res.duo && res.place2 >= 0 && !res.sc2.failed) {
                             PendingName *p = &pending[npending++];
@@ -2330,6 +2334,7 @@ tables_done:
                             p->place = res.place2;
                             p->score = (int)res.sc2.score;
                             p->side = 1;
+                            p->grade = ez2_score_grade(&res.sc2, res.t2) + 1;
                         }
                     }
                     break;

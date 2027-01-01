@@ -23,6 +23,7 @@ void ez2_skill_init(ez2_skill_book *b)
 void ez2_skill_free(ez2_skill_book *b)
 {
     free(b->p);
+    free(b->fail);
     ez2_skill_init(b);
 }
 
@@ -31,6 +32,8 @@ int ez2_skill_mode(ez2_mode m)
     return m == EZ2_MODE_5KEY || m == EZ2_MODE_RUBY || m == EZ2_MODE_STREET || m == EZ2_MODE_7STREET ||
            m == EZ2_MODE_CLUB || m == EZ2_MODE_SPACE || m == EZ2_MODE_SCRATCH;
 }
+
+int ez2_skill_kept(ez2_mode m) { return ez2_skill_mode(m) || m == EZ2_MODE_CATCH; }
 
 int ez2_skill_ach(double rate, long max_combo, long notes)
 {
@@ -126,18 +129,56 @@ int ez2_skill_put(ez2_skill_book *b, const ez2_skill_play *p)
             continue;
         if (q->chart == p->chart) {
             const int grade = q->grade > p->grade ? q->grade : p->grade, was = q->grade;
+            const int score = q->score > p->score ? q->score : p->score, had = q->score;
+            const int all = q->all || p->all, had_all = q->all;
 
             if (q->ach < p->ach)
                 *q = *p;
-            else if (grade == was)
+            else if (grade == was && score == had && all == had_all)
                 return 0;
             q->grade = grade;
+            q->score = score;
+            q->all = all;
             return 1;
         }
         *q = *p;
         return 1;
     }
     return add(b, p);
+}
+
+const ez2_skill_play *ez2_skill_find(const ez2_skill_book *b, ez2_mode m, const char *key, int tier)
+{
+    int i;
+
+    for (i = 0; i < b->n; i++)
+        if (b->p[i].tier == tier && b->p[i].mode == (int)m && ez2_ci_equal(b->p[i].key, key))
+            return &b->p[i];
+    return 0;
+}
+
+int ez2_skill_lost(ez2_skill_book *b, ez2_mode m, const char *key, int tier)
+{
+    int i;
+
+    if (!ez2_skill_kept(m) || tier < 0 || tier >= EZ2_SONGDB_STEPS || !key[0] || ez2_skill_find(b, m, key, tier))
+        return 0;
+    for (i = 0; i < b->nfail; i++)
+        if (b->fail[i].tier == tier && b->fail[i].mode == (int)m && ez2_ci_equal(b->fail[i].key, key))
+            return 0;
+    if (b->nfail == b->capfail) {
+        const int cap = b->capfail ? b->capfail * 2 : 64;
+        ez2_skill_fail *q = (ez2_skill_fail *)realloc(b->fail, (size_t)cap * sizeof *q);
+
+        if (!q)
+            return 0;
+        b->fail = q;
+        b->capfail = cap;
+    }
+    b->fail[b->nfail].mode = (int)m;
+    b->fail[b->nfail].tier = tier;
+    snprintf(b->fail[b->nfail++].key, sizeof b->fail->key, "%s", key);
+    return 1;
 }
 
 void ez2_skill_drop(ez2_skill_book *b, int i)
@@ -148,13 +189,13 @@ void ez2_skill_drop(ez2_skill_book *b, int i)
     b->n--;
 }
 
-/* A line a play: mode, tier, achievement, chart, stamp, song; and one after it, its
- * rank, which an older version passes over. */
+/* A line a play: mode, tier, achievement, chart, stamp, song; and after it its
+ * rank and its score, which an older version passes over. */
 int ez2_skill_load(const char *path, ez2_skill_book *b)
 {
     FILE *f = fopen(path, "rb");
     char line[256], mode[32], key[EZ2_SONGDB_KEY + 1];
-    int ok = 1, last = 0, grade;            /* `last`: the line before was a play that was taken */
+    int ok = 1, last = 0, grade, score;            /* `last`: the line before was a play that was taken */
 
     ez2_skill_init(b);
     if (!f)
@@ -177,6 +218,15 @@ int ez2_skill_load(const char *path, ez2_skill_book *b)
         } else if (after && sscanf(line, "grade %d", &grade) == 1) {
             if (grade >= 1 && grade <= 11)
                 b->p[b->n - 1].grade = grade;
+            last = 1;
+        } else if (after && sscanf(line, "score %d", &score) == 1) {
+            if (score > 0)
+                b->p[b->n - 1].score = score;
+            last = 1;
+        } else if (after && strcmp(line, "all combo") == 0) {
+            b->p[b->n - 1].all = last = 1;
+        } else if (sscanf(line, "fail %31s %d %16[^\n]", mode, &p.tier, key) == 3) {
+            (void)ez2_skill_lost(b, ez2_mode_from_name(mode), key, p.tier);
         } else if (sscanf(line, "last %31s", mode) == 1 && line[4] == ' ') {
             int m = (int)ez2_mode_from_name(mode);
 
@@ -185,7 +235,7 @@ int ez2_skill_load(const char *path, ez2_skill_book *b)
                           &p.chart, &p.stamp, key) == 6) {
             p.mode = (int)ez2_mode_from_name(mode);
             snprintf(p.key, sizeof p.key, "%s", key);
-            if (ez2_skill_mode((ez2_mode)p.mode) && p.tier >= 0 && p.tier < EZ2_SONGDB_STEPS &&
+            if (ez2_skill_kept((ez2_mode)p.mode) && p.tier >= 0 && p.tier < EZ2_SONGDB_STEPS &&
                 p.ach >= 0 && p.ach <= 10000 && p.chart)
                 ok &= last = add(b, &p);
         }
@@ -214,7 +264,14 @@ int ez2_skill_save(const char *path, const ez2_skill_book *b)
                 b->p[i].tier, b->p[i].ach, b->p[i].chart, b->p[i].stamp, b->p[i].key);
         if (b->p[i].grade)
             fprintf(f, "grade %d\n", b->p[i].grade);
+        if (b->p[i].score)
+            fprintf(f, "score %d\n", b->p[i].score);
+        if (b->p[i].all)
+            fprintf(f, "all combo\n");
     }
+    for (i = 0; i < b->nfail; i++)      /* and not those cleared since */
+        if (!ez2_skill_find(b, (ez2_mode)b->fail[i].mode, b->fail[i].key, b->fail[i].tier))
+            fprintf(f, "fail %s %d %s\n", ez2_mode_name((ez2_mode)b->fail[i].mode), b->fail[i].tier, b->fail[i].key);
     return ez2_savefile_commit(&s);
 }
 

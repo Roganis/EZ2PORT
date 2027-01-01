@@ -626,6 +626,7 @@ void select_free(SelectState *st)
         if (st->rankpanel_m) { ezTextureFree(st->rankpanel_m); st->rankpanel_m = 0; }
     }
     bpmbar_close();
+    scorebar_close();
     st->bpm_tried = 0;
     st->lv_tried = 0;
     st->cat_tried = 0;
@@ -1487,7 +1488,8 @@ int select_tier_move(SelectState *st, int dir)
     int have[4], k, cur = -1, next;
 
     if (tier_have(st, have)) {
-        next = ez2_select_tier_step(st->tier, dir, have);
+        next = ez2_faithful() ? ez2_select_tier_step(st->tier, dir, have)
+                              : ez2_select_tier_next(st->tier, dir, have);
         if (next == st->tier)
             return 0;
         st->tier = next;       /* the tick's clamp follows (select_tier_tick) */
@@ -2311,7 +2313,7 @@ static void seat_tags_draw(SelectState *st, float x, float y, float at1, float s
 {
     static const char *const kText[2] = { "1P", "2P" };
     float at2 = x + st->lv_col2 * step, near;
-    int src, dst, k;
+    int src, dst, k, i;
 
     if (!st->seat_tag_tried) {
         st->seat_tag_tried = 1;
@@ -2328,8 +2330,10 @@ static void seat_tags_draw(SelectState *st, float x, float y, float at1, float s
 
         if (!st->seat_tag[k])
             continue;
-        ezFillRect((int)(cx - 9.5f), (int)y, 19, 14, 0xc0000000);
         ezBindTexture(0, st->seat_tag[k]);
+        for (i = 0; i < 9; i++)         /* outlined: a box behind them was not the game's way (the owner) */
+            if (i != 4)
+                ezDrawTex(st->seat_tag[k], cx - SEAT_W / 2.0f + (float)(i % 3 - 1), y + (float)(i / 3 - 1), SEAT_W, SEAT_H, 0xff000000u);
         ezDrawTex(st->seat_tag[k], cx - SEAT_W / 2.0f, y, SEAT_W, SEAT_H,
                   k ? TIER2_TINT : 0xff46e1ffu);
     }
@@ -2489,27 +2493,80 @@ static void draw_difficulty_plate(SelectState *st, int level, float x, float y,
  * port reads the one it is about to draw, and again after a stage (the
  * select is re-created in the original, so it re-reads; here `songrank_for`
  * is reset on the way back). */
-static void select_songrank(SelectState *st, const char *root)
+static void select_songrank(SelectState *st, const char *root, const char *song, int tier2)
 {
-    int i;
+    ScoreChart of[EZ2_PLAYERS];
+    ez2_mode mode = EZ2_MODE_UNKNOWN;
+    int i, k;
 
-    if (st->songrank_for == st->cursor && st->songrank_tier == st->tier)
+    if (st->songrank_for == st->cursor && st->songrank_tier == st->tier && st->songrank_tier2 == tier2 &&
+        st->songrank_turn == cards_scores_turn())
         return;
-    ez2_ranking_defaults(&st->songrank);
-    for (i = 0; i < st->chart_count; i++) {
-        if (st->charts[i].tier == st->tier) {
+    memset(of, 0, sizeof of);
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        of[k].tier = k ? tier2 : st->tier;
+        ez2_ranking_defaults(&of[k].t);
+        for (i = 0; i < st->chart_count && st->charts[i].tier != of[k].tier; i++)
+            ;
+        if (i < st->chart_count) {
             ez2_chart_id id;
 
             if (ez2_chart_id_parse(st->charts[i].path, &id) && id.stem[0]) {
-                ez2_ranking_load(root, ez2_mode_name(id.mode), id.stem,
-                                 (int)id.tier, &st->songrank);
-                ez2_ranking_sort(&st->songrank);
+                mode = id.mode;
+                of[k].path = st->charts[i].path;
+                of[k].tier = (int)id.tier;
+                ez2_ranking_load(root, ez2_mode_name(id.mode), id.stem, (int)id.tier, &of[k].t);
+                ez2_ranking_sort(&of[k].t);
+                if (!ez2_faithful())
+                    rank_grades(ez2_mode_name(id.mode), id.stem, (int)id.tier, &of[k].t, of[k].grade);
             }
-            break;
         }
     }
+    st->songrank = of[0].t;
+    memcpy(st->songrank_grade, of[0].grade, sizeof st->songrank_grade);
+    st->scores = mode != EZ2_MODE_UNKNOWN && !ez2_faithful() ? cards_scores(mode, song, of, st->score) : 0;
     st->songrank_for = st->cursor;
     st->songrank_tier = st->tier;
+    st->songrank_tier2 = tier2;
+    st->songrank_turn = cards_scores_turn();
+}
+
+/* A player's lamp and letter beside a song of the list: the port's own, for who has a card.
+ * Red is a stage lost, green one cleared, gold an ALL COMBO. It is the chart they have
+ * chosen, or the nearest below that the song has. */
+static void rail_mark(const unsigned char *mark, const ez2_song_entry *e, int tier, float x, float y, int bright, int frames)
+{
+    static const unsigned kLamp[4] = { 0, 0xff2f45, 0x35e07a, 0xffc82a };
+    const float light = (float)(bright < 0 ? 0 : bright > 255 ? 255 : bright) / 255.0f;
+    int lamp, src, dst;
+    unsigned a;
+
+    if (tier < 0) tier = 0;
+    if (tier >= EZ2_SONGDB_STEPS) tier = EZ2_SONGDB_STEPS - 1;
+    while (tier > 0 && e->steps[tier].level <= 0)
+        tier--;
+    lamp = mark[tier] & 3;
+    if (!lamp || light <= 0.0f || y < 82.0f)        /* above it is the category strip */
+        return;
+    ezGetBlend(&src, &dst);
+    ezBindTexture(0, 0);
+    ezSetBlend(5, 6);
+    /* an ALL COMBO's breathes */
+    a = (unsigned)(light * (lamp == LAMP_ALL ? 205.0f + 50.0f * sinf((float)(frames % 90) * 0.0698132f) : 255.0f));
+    ezDrawRect(x - 1.0f, y - 8.0f, x + 4.0f, y + 8.0f, (unsigned)(light * 110.0f) << 24);
+    ezDrawRect(x, y - 7.0f, x + 3.0f, y + 7.0f, a << 24 | kLamp[lamp]);
+    scorebar_letter(g_spec, mark[tier] >> 2, x + 3.5f, y - 7.0f, 14.0f, light);
+    ezBindTexture(0, 0);
+    ezSetBlend(src, dst);
+}
+
+/* How far the names of the list go to the left for the players' lamps. */
+static float rail_room(const char *mode_name, const ez2_songdb *db)
+{
+    const ez2_mode m = ez2_mode_from_name(mode_name);
+    const int n = ez2_faithful() ? 0 : (cards_marks(0, m, db) != 0) + (cards_marks(1, m, db) != 0);
+
+    return n == 2 ? 20.0f : n ? 3.0f : 0.0f;
 }
 
 /* `five` is the keys pages' table (five rows, ez2_ranking); NULL draws
@@ -2602,6 +2659,10 @@ static void draw_rank_table(SelectState *st, float x, float y,
         }
         wx = cx;
         y += 37.0f;
+        /* THE PORT'S OWN: the score's letter, under its place */
+        if (five && st->songrank_grade[i] && bright)
+            scorebar_letter(g_spec, st->songrank_grade[i], x - 53.0f + dx, y - 33.0f, 16.0f, (float)bright / 255.0f);
+        ezSetBlend(2, 2);
     }
     ezSetBlend(5, 6);
 }
@@ -2811,10 +2872,14 @@ static void tag_draw(SelectState *st, int whose, float dx)
 
 /* THE HELP LINE TAKES TURNS. The game's own (E2 E3, or the course select's
  * notice) holds, then the one for START + KEY3 comes in from the right behind
- * it and holds, and round again. The first is taken out of the layout, whose
- * rows have it standing still. With one player there is no such shortcut and
- * the layout keeps its line. */
+ * it and holds, and round again. Each rests where the game has its line, or as
+ * far left of that as its words need to end on the screen; the other is out of
+ * sight then. The first is taken out of the layout, whose rows have it standing
+ * still. With one player there is no such shortcut, and the layout keeps its
+ * line unless the words are too long for where it is. */
 #define HINT_HOLD 180
+#define HINT_FADE 16            /* a line goes out over this much at the left */
+#define HINT_INK  51            /* the tile's first column with anything in it */
 
 static void hint_load(SelectState *st, int course)
 {
@@ -2836,9 +2901,8 @@ static void hint_load(SelectState *st, int course)
         st->hint[1] = ezTextureLoad("system/SongSelect/VF/ot_categoryexpl_m.abm");
         st->hint[2] = ezTextureLoad(own);
         st->hint[3] = ezTextureLoad("system/SongSelect/VF/port_ownoptions_m.abm");
-        /* both begin at column 52 */
-        st->hint_w[0] = (float)(ez2_textspec_has(kCat) ? ez2_textspec_ink_end(kCat) - 52 : 153) + 36.0f;
-        st->hint_w[1] = (float)(ez2_textspec_ink_end(own) - 52) + 36.0f;
+        st->hint_w[0] = (float)(ez2_textspec_has(kCat) ? ez2_textspec_ink_end(kCat) : 205);
+        st->hint_w[1] = (float)ez2_textspec_ink_end(own);
     }
     st->hint_none = ezTextureFromPixels(none, 1, 1);
     if (!st->hint[0] || !st->hint[2] || !st->hint_none)
@@ -2852,53 +2916,66 @@ void select_opts_hint_draw(SelectState *st, ez2_bga_clip *layout, const char *mo
     const SelWide sw = select_wide(mode_name);
     const ez2_mode mode = ez2_mode_from_name(mode_name);
     /* the tile's corner, the window it is seen through, and where on the canvas */
-    const float x = course ? 23.0f : 412.0f, y = course ? 74.0f : 70.0f;
-    int wx = course ? 56 : 460, ww = course ? 188 : 180, cw = 640, ch = 480, src, dst, k;
-    float off, dx;
+    const float y = course ? 74.0f : 70.0f;
+    float rest[2] = { 23.0f, 23.0f }, go[2], dx;
+    int left = 56, right = 244, cw = 640, ch = 480, src, dst, k, i, t, at = 0, by = 0;
 
-    if (!g_p2_join || mode == EZ2_MODE_CV2 || mode == EZ2_MODE_CATCH || !layout)
+    if (mode == EZ2_MODE_CV2 || mode == EZ2_MODE_CATCH || !layout || (!g_p2_join && (course || ez2_faithful())))
         return;
     if (!st->hint_tried)
         hint_load(st, course);
     if (st->hint_tried < 0)
+        return;
+    ezGetCanvas(&cw, &ch);
+    dx = !course && sw.on ? (float)(cw - 640) - 30.0f : (float)(cw - 640) / 2.0f;     /* as draw_layout_wide has it */
+    go[0] = go[1] = 188.0f;
+    if (!course) {
+        right = sw.on ? 670 : 640;
+        for (k = 0; k < 2; k++)
+            rest[k] = st->hint_w[k] + 412.0f > (float)right - 5.0f ? (float)right - 5.0f - st->hint_w[k] : 412.0f;
+        left = (int)(rest[1] < rest[0] && g_p2_join ? rest[1] : rest[0]) + HINT_INK - 3 - HINT_FADE;
+        for (k = 0; k < 2; k++) {       /* out at one side, in from the other, and not too close */
+            const float end = rest[k] + st->hint_w[k], next = rest[!k] + (float)HINT_INK;
+
+            go[k] = end + 2.0f - (float)left;
+            if (go[k] < (float)right + 2.0f - next) go[k] = (float)right + 2.0f - next;
+            if (go[k] < end + 36.0f - next) go[k] = end + 36.0f - next;
+        }
+    }
+    if (!g_p2_join && !st->hint_off && rest[0] == 412.0f)
         return;
     if (!st->hint_off) {                /* its own line out of a layout just opened */
         st->hint_off = 1;
         for (k = course ? 5 : 8; k <= (course ? 5 : 9); k++)
             ez2_bga_clip_set_texture_ref(layout, k, 0, st->hint_none);
     }
-    ezGetCanvas(&cw, &ch);
-    if (!course && sw.on) {             /* as draw_layout_wide has it */
-        dx = (float)(cw - 640) - 30.0f;
-        ww += 30;
-    } else {
-        dx = (float)(cw - 640) / 2.0f;
-    }
-    {
-        const int a = (int)st->hint_w[0], b = (int)st->hint_w[1];
-        int t = frames % (a + b + 2 * HINT_HOLD);
-
-        off = (float)(t < HINT_HOLD ? 0 : t < HINT_HOLD + a ? t - HINT_HOLD
-                    : t < 2 * HINT_HOLD + a ? a : t - 2 * HINT_HOLD);
+    if (g_p2_join) {
+        t = frames % (2 * HINT_HOLD + (int)go[0] + (int)go[1]);
+        if (t >= HINT_HOLD + (int)go[0]) {
+            t -= HINT_HOLD + (int)go[0];
+            at = 1;
+        }
+        by = t > HINT_HOLD ? t - HINT_HOLD : 0;
     }
     ezGetBlend(&src, &dst);
     ezSetCombiner(0);
     ezPushPlace(1.0f, dx, 0.0f);
-    ezSetClipRect(wx + (int)dx, (int)y, ww, course ? 64 : 32);
-    for (k = 0; k < 3; k++) {           /* the first again behind the second */
-        const int i = k & 1;
-        const float at = x - off + (k > 0 ? st->hint_w[0] : 0.0f) + (k > 1 ? st->hint_w[1] : 0.0f);
+    for (i = course ? HINT_FADE : 0; i <= HINT_FADE; i += 2) {      /* the fade in slices, then the rest */
+        const int from = course ? left : left + i, w = i < HINT_FADE ? 2 : right - from;
+        const unsigned v = i < HINT_FADE ? (unsigned)(255 * (i + 1) / HINT_FADE) : 255u, c = v << 24 | v << 16 | v << 8 | v;
 
-        if (i && !course) {             /* the shade the game's own has behind it */
-            ezSetBlend(5, 6);
-            ezFillRect((int)at + 47, (int)y + 5, (int)st->hint_w[1] - 36 + 8, 20, 0xb0000000);
+        ezSetClipRect(from + (int)dx, (int)y, w, course ? 64 : 32);
+        for (k = 0; k < (by ? 2 : 1); k++) {
+            const int line = at ^ k;
+            const float x = (float)(int)(rest[line] + (k ? (float)(int)go[at] : 0.0f)) - (float)by;
+
+            if (st->hint[line * 2 + 1]) {
+                ezSetBlend(9, 6);
+                draw_texture(st->hint[line * 2 + 1], x, y, 0.0f, 0.0f, c);
+            }
+            ezSetBlend(2, 2);
+            draw_texture(st->hint[line * 2], x, y, 0.0f, 0.0f, c);
         }
-        if (st->hint[i * 2 + 1]) {
-            ezSetBlend(9, 6);
-            draw_texture(st->hint[i * 2 + 1], at, y, 0.0f, 0.0f, 0xffffffff);
-        }
-        ezSetBlend(2, 2);
-        draw_texture(st->hint[i * 2], at, y, 0.0f, 0.0f, 0xffffffff);
     }
     ezClearClip();
     ezPopAnchor();
@@ -3355,6 +3432,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
          * sitting in the widened gap the y bands open for it. */
         {
             int slots = ez2_select_rail_slots(wheel);
+            const float room = rail_room(mode_name, db);
             int k;
 
             wide_push(&sw, EZ_ANCHOR_LEFT);
@@ -3404,7 +3482,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                  * them at 26.0 / 189.3. */
                 col = (unsigned)(r.bright << 24) | (unsigned)(r.bright << 16) |
                       (unsigned)(r.bright << 8) | (unsigned)r.bright;
-                draw_texture_hgrad(rt->title, r.x + 0.5f,
+                draw_texture_hgrad(rt->title, r.x + 0.5f - room,
                                    r.y + (float)th * 0.5f + EZ2_SELECT_RAIL_DY + 0.5f,
                                    (float)tw, (float)th, 0xffffffff, col);
             }
@@ -3414,6 +3492,19 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
             draw_layout_wide(layout, frames % ez2_bga_clip_period(layout), &sw);
         select_opts_hint_draw(st, layout, mode_name, 0, frames);
         wide_push(&sw, EZ_ANCHOR_LEFT);
+        /* 1P's, then 2P's, in the room the names have left (rail_room) */
+        for (i = 0; i < EZ2_PLAYERS && !ez2_faithful(); i++) {
+            const unsigned char *mark = cards_marks(i, ez2_mode_from_name(mode_name), db);
+            const float x = i ? 248.5f : 248.5f - rail_room(mode_name, db);
+            const int tier = i && select_two_tiers(mode_name) ? select_tier2(st) : st->tier;
+            ez2_select_rail r;
+            int k;
+
+            for (k = 0; mark && k < ez2_select_rail_slots(wheel); k++)
+                if (ez2_select_rail_place(wheel, k, &r) && r.entry >= 0 && r.entry < db->count)
+                    rail_mark(mark + r.entry * EZ2_SONGDB_STEPS, &db->entries[r.entry], tier, r.x + x,
+                              r.y + 16.0f + EZ2_SELECT_RAIL_DY + 18.5f, r.bright, frames);
+        }
 
         /* THE CATEGORY STRIP GOES OVER THE LAYOUT, not under it. update
          * @0x443380's wheel arm (src/songselectupdate.cpp, case 4) runs
@@ -3521,6 +3612,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
         if (st->cursor >= 0 && st->cursor < db->count) {
             const ez2_song_entry *ce = &db->entries[st->cursor];
             float lo = 0.0f, hi = 0.0f;
+            const char *at = "";        /* the chart chosen */
             int two;
             int k;
 
@@ -3530,6 +3622,11 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                     hi = ce->steps[k].b;
                     break;
                 }
+            for (k = 0; k < st->chart_count && st->charts_for == st->cursor; k++)
+                if (st->charts[k].tier == st->tier)
+                    at = st->charts[k].path;
+            if (hi <= 0.0f && !ez2_faithful())      /* an added song */
+                bpmbar_range(at, &lo, &hi);
             wide_push(&sw, EZ_ANCHOR_LEFT);
             draw_bpm_readout(st, 235.0f, 250.0f, lo, hi);
             wide_pop(&sw);
@@ -3589,11 +3686,7 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                 if (!ez2_faithful() && !(ez2_mode_from_name(mode_name) >= EZ2_MODE_5RADIO &&
                                          ez2_mode_from_name(mode_name) <= EZ2_MODE_14RADIO)) {
                     const float in = st->opt_slide > st->p2_opt_slide ? st->opt_slide : st->p2_opt_slide;
-                    const char *at = "";
 
-                    for (k = 0; k < st->chart_count && st->charts_for == st->cursor; k++)
-                        if (st->charts[k].tier == st->tier)
-                            at = st->charts[k].path;
                     /* under the levels; a wide page has the credits there: beside them */
                     if (sw.on)
                         wide_push(&sw, EZ_ANCHOR_RIGHT);
@@ -3639,9 +3732,11 @@ static void draw_select(const ez2_songdb *db, SelectState *st,
                                 st->rank_slide - 213.0f, st->rank_bright, 8,
                                 0, 1);
             else {
-                select_songrank(st, root);
+                select_songrank(st, root, db->entries[st->cursor].key, select_two_tiers(mode_name) ? select_tier2(st) : st->tier);
                 wide_push(&sw, EZ_ANCHOR_RIGHT);
-                draw_rank_table(st, 577.0f, 152.0f,
+                if (st->scores)
+                    scorebar_draw(g_spec, st->score, st->scores, st->rank_slide / 213.0f, (float)st->rank_bright / 255.0f);
+                else draw_rank_table(st, 577.0f, 152.0f,
                                 213.0f - st->rank_slide, st->rank_bright, 5,
                                 &st->songrank, 0);
                 wide_pop(&sw);
@@ -5307,7 +5402,7 @@ int run_select(ez2_songdb *db, const ez2_songdb *full,
                        0x0f, SCRATCH_UP) the UP block, cur + 1 - NM toward
                        EX. down_edge carries SCRATCH_UP here, as it does for
                        the wheel. The ladder is the game's own
-                       (ez2_select_tier_step): it stops below a gap. */
+                       (ez2_select_tier_step), and over a gap. */
                     int moved_tier = select_tier_move(st, up_edge ? -1 : 1);
 
                     /* m444ae0 sounds EITHER WAY - LevelChange when the
