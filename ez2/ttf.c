@@ -209,7 +209,7 @@ int ez2_ttf_render_at(const char *font_path, const char *text,
  * a Latin one cost 2, and a select page with a few of them hitched on
  * every category switch (the owner, 2026-09-05). A handful of faces stay
  * resident once read; the port renders from at most four. */
-#define EZ2_TTF_CACHE 6
+#define EZ2_TTF_CACHE 12     /* two of them and a few of the fallbacks', for the threads that draw */
 static struct {
     char           path[1024];
     unsigned char *data;
@@ -313,29 +313,6 @@ static float cap_scale(const stbtt_fontinfo *font, float cap_px)
     return cap_px / (float)(y1 - y0);
 }
 
-static float text_width(const stbtt_fontinfo *font, const char *text, float scale)
-{
-    float width = 0.0f;
-    int prev = 0;
-    const char *s;
-
-    for (s = text; *s; ) {
-        int cp = utf8_next(&s), adv, lsb;
-        if (!cp) break;
-        stbtt_GetCodepointHMetrics(font, cp, &adv, &lsb);
-        if (prev)
-            width += stbtt_GetCodepointKernAdvance(font, prev, cp) * scale;
-        width += adv * scale;
-        prev = cp;
-    }
-    return width;
-}
-
-static int render_face(const unsigned char *data, int index, const char *text,
-                       unsigned char *rgb, int w, int h,
-                       int right_x, int baseline_y, float cap_px, int align,
-                       int max_width);
-
 /* The slot of a face, as font_take; `file.ttc#2` is the third face of a
  * collection - Noto Sans CJK keeps its Japanese, Korean, Simplified and
  * Traditional forms as faces 0..4. */
@@ -354,23 +331,6 @@ static int face_take(const char *font_path, int *index)
     return font_take(font_path);
 }
 
-int ez2_ttf_render_box(const char *font_path, const char *text,
-                       unsigned char *rgb, int w, int h,
-                       int right_x, int baseline_y, float cap_px, int align,
-                       int max_width)
-{
-    int index, slot, ok;
-
-    if (!font_path || !text || !rgb || w <= 0 || h <= 0)
-        return 0;
-    if ((slot = face_take(font_path, &index)) < 0)
-        return 0;
-    ok = render_face(g_fonts[slot].data, index, text, rgb, w, h, right_x,
-                     baseline_y, cap_px, align, max_width);
-    font_done(slot);
-    return ok;
-}
-
 static int face_open(stbtt_fontinfo *font, const unsigned char *data, int index)
 {
     if (index < 0 || index >= stbtt_GetNumberOfFonts(data))
@@ -378,66 +338,275 @@ static int face_open(stbtt_fontinfo *font, const unsigned char *data, int index)
     return stbtt_InitFont(font, data, stbtt_GetFontOffsetForIndex(data, index));
 }
 
+/* WHAT A FONT LACKS, FROM ANOTHER. Windows' Korean font, the one the names of added songs
+ * are set in there, has not every Japanese character, and a font draws a box for what it has
+ * not (the owner's cabinet: the third of 彼岸帰航). So where one is missing, the fonts a system
+ * comes with are asked: a name in Chinese or Japanese is set whole in the first that has all
+ * of it, so that its characters match; else each comes from the first that has it. */
+static const char *const kOther[] = {
+    "C:\\Windows\\Fonts\\YuGothB.ttc",        /* Japanese */
+    "C:\\Windows\\Fonts\\YuGothR.ttc",
+    "C:\\Windows\\Fonts\\meiryob.ttc",
+    "C:\\Windows\\Fonts\\msgothic.ttc",
+    "C:\\Windows\\Fonts\\msyhbd.ttc",         /* Chinese */
+    "C:\\Windows\\Fonts\\msyh.ttc",
+    "C:\\Windows\\Fonts\\simsun.ttc",
+    "C:\\Windows\\Fonts\\malgunbd.ttf",       /* Korean */
+    "C:\\Windows\\Fonts\\gulim.ttc",
+    "C:\\Windows\\Fonts\\seguisym.ttf",       /* signs */
+    "C:\\Windows\\Fonts\\segoeuib.ttf",
+    "C:\\Windows\\Fonts\\arialuni.ttf",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/OTF/ipaexg.ttf",
+    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/noto/NotoSansSymbols2-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSansMath-Regular.ttf",
+};
+#define OTHERS ((int)(sizeof kOther / sizeof kOther[0]))
+#define ALTS   4
+#define NOBODY 64
+static char g_other_gone[OTHERS];       /* not on this machine */
+static int  g_nobody[NOBODY], g_nobodies;       /* characters no font here has */
+
+typedef struct { stbtt_fontinfo f; int slot; float scale; } Face;
+typedef struct { Face face[1 + ALTS]; int n; } Faces;   /* the first is the text's own */
+
+/* Seen by nobody, whatever a font says: joiners, marks of direction, variation selectors. */
+static int unseen(int cp)
+{
+    return (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x202a && cp <= 0x202e) || cp == 0x2060 ||
+           (cp >= 0xfe00 && cp <= 0xfe0f) || cp == 0xfeff;
+}
+
+static Face *face_of(Faces *fs, int cp)
+{
+    int i;
+
+    for (i = 0; i < fs->n; i++)
+        if (stbtt_FindGlyphIndex(&fs->face[i].f, cp))
+            return &fs->face[i];
+    return 0;
+}
+
+static int nobody_has(int cp, int say)
+{
+    int i, is = 0;
+
+    fonts_lock(1);
+    for (i = 0; i < g_nobodies && !is; i++)
+        is = g_nobody[i] == cp;
+    if (say && !is && g_nobodies < NOBODY)
+        g_nobody[g_nobodies++] = cp;
+    fonts_lock(0);
+    return is;
+}
+
+/* How many of `text` no face of `fs` has; `cjk`: of Chinese, Japanese or Korean among them. */
+static int lacks(Faces *fs, const char *text, int *cjk)
+{
+    int n = 0, cp;
+
+    while ((cp = utf8_next(&text)) != 0)
+        if (cp >= 0x80 && !unseen(cp) && !face_of(fs, cp) && !nobody_has(cp, 0)) {
+            n++;
+            if (cjk && cp >= 0x2e80 && cp < 0x30000)
+                *cjk = 1;
+        }
+    return n;
+}
+
+static int other_open(int i, Face *f)
+{
+    if (g_other_gone[i])
+        return 0;
+    if ((f->slot = font_take(kOther[i])) < 0) {
+        FILE *there = fopen(kOther[i], "rb");
+
+        if (there) fclose(there);       /* every slot is in use just now */
+        else       g_other_gone[i] = 1;
+        return 0;
+    }
+    if (face_open(&f->f, g_fonts[f->slot].data, 0))
+        return 1;
+    font_done(f->slot);
+    g_other_gone[i] = 1;
+    return 0;
+}
+
+static void faces_close(Faces *fs)
+{
+    while (fs->n > 0)
+        font_done(fs->face[--fs->n].slot);
+}
+
+static int faces_open(Faces *fs, const char *font_path, const char *text, float cap_px)
+{
+    int index, i, left, cjk = 0, full = 0;
+
+    fs->n = 0;
+    if ((fs->face[0].slot = face_take(font_path, &index)) < 0)
+        return 0;
+    if (!face_open(&fs->face[0].f, g_fonts[fs->face[0].slot].data, index)) {
+        font_done(fs->face[0].slot);
+        return 0;
+    }
+    fs->n = 1;
+    left = lacks(fs, text, &cjk);
+    for (i = 0; left && cjk && i < OTHERS; i++) {
+        Faces one;
+
+        if (!other_open(i, &one.face[0]))
+            continue;
+        one.n = 1;
+        if (!lacks(&one, text, 0)) {
+            faces_close(fs);
+            *fs = one;
+            left = 0;
+        } else {
+            faces_close(&one);
+        }
+    }
+    for (i = 0; left && i < OTHERS; i++) {
+        int now;
+
+        if (fs->n == 1 + ALTS) {
+            full = 1;
+            break;
+        }
+        if (!other_open(i, &fs->face[fs->n]))
+            continue;
+        fs->n++;
+        now = lacks(fs, text, 0);
+        if (now == left)
+            font_done(fs->face[--fs->n].slot);
+        left = now;
+    }
+    if (left && !full) {                /* asked once, not for every picture of the name */
+        int cp;
+        const char *s = text;
+
+        while ((cp = utf8_next(&s)) != 0)
+            if (cp >= 0x80 && !unseen(cp) && !face_of(fs, cp))
+                nobody_has(cp, 1);
+    }
+    for (i = 0; i < fs->n; i++)
+        fs->face[i].scale = cap_scale(&fs->face[i].f, cap_px);
+    return 1;
+}
+
+/* The next character to draw and its face, 0 at the end: a question mark for what no
+ * font has, which says more than a box. */
+static int glyph_next(Faces *fs, const char **s, Face **f)
+{
+    int cp;
+
+    do
+        cp = utf8_next(s);
+    while (cp && unseen(cp));
+    *f = cp ? face_of(fs, cp) : 0;
+    if (cp && !*f) {
+        *f = &fs->face[0];
+        if (cp >= 0x80)
+            cp = '?';
+    }
+    return cp;
+}
+
+static float text_width(Faces *fs, const char *text)
+{
+    float width = 0.0f;
+    Face *f, *last = 0;
+    int cp, prev = 0;
+
+    while ((cp = glyph_next(fs, &text, &f)) != 0) {
+        int adv, lsb;
+
+        stbtt_GetCodepointHMetrics(&f->f, cp, &adv, &lsb);
+        if (prev && f == last)
+            width += stbtt_GetCodepointKernAdvance(&f->f, prev, cp) * f->scale;
+        width += adv * f->scale;
+        prev = cp;
+        last = f;
+    }
+    return width;
+}
+
+int ez2_ttf_missing(const char *font_path, const char *text)
+{
+    Faces fs;
+    int n = 0, cp;
+
+    if (!font_path || !text || !faces_open(&fs, font_path, text, 16.0f))
+        return -1;
+    while ((cp = utf8_next(&text)) != 0)
+        n += !unseen(cp) && !face_of(&fs, cp);
+    faces_close(&fs);
+    return n;
+}
+
 float ez2_ttf_width(const char *font_path, const char *text, float cap_px)
 {
-    stbtt_fontinfo font;
-    int index, slot;
-    float w = 0.0f;
+    Faces fs;
+    float w;
 
-    if (!font_path || !text || (slot = face_take(font_path, &index)) < 0)
+    if (!font_path || !text || !faces_open(&fs, font_path, text, cap_px))
         return 0.0f;
-    if (face_open(&font, g_fonts[slot].data, index))
-        w = text_width(&font, text, cap_scale(&font, cap_px));
-    font_done(slot);
+    w = text_width(&fs, text);
+    faces_close(&fs);
     return w;
 }
 
-static int render_face(const unsigned char *data, int index, const char *text,
+int ez2_ttf_render_box(const char *font_path, const char *text,
                        unsigned char *rgb, int w, int h,
                        int right_x, int baseline_y, float cap_px, int align,
                        int max_width)
 {
-    stbtt_fontinfo font;
-    float scale, scale_x, width;
-    int prev = 0;
+    Faces fs;
+    Face *f, *last = 0;
+    float squeeze = 1.0f, squeeze_x, width, pen;
+    int prev = 0, cp;
     const char *s;
-    float pen;
 
-    if (!face_open(&font, data, index))
+    if (!font_path || !text || !rgb || w <= 0 || h <= 0)
         return 0;
-    scale = cap_scale(&font, cap_px);
+    if (!faces_open(&fs, font_path, text, cap_px))
+        return 0;
 
     /* measure, and squeeze a long title into the plate */
-    width = text_width(&font, text, scale);
-    scale_x = scale;
+    width = text_width(&fs, text);
+    squeeze_x = 1.0f;
     if (max_width > 0) {
         /* condense: the x scale alone shrinks, the capitals stay cap_px */
         if (width > max_width && width > 0)
-            scale_x = scale * max_width / width, width = (float)max_width;
+            squeeze_x = max_width / width, width = (float)max_width;
     } else {
         float room = align == 0 ? right_x - 6 : align == 1 ? (float)w - 6 : (float)(w - right_x - 6);
         if (width > room && width > 0)
-            scale *= room / width, width = room;
-        scale_x = scale;
+            squeeze = room / width, width = room;
+        squeeze_x = squeeze;
     }
     pen = align == 0 ? right_x - width : align == 1 ? right_x - width / 2 : (float)right_x;
-    prev = 0;
-    for (s = text; *s; ) {
-        int cp = utf8_next(&s), adv, lsb, gx0, gy0, gx1, gy1, gw, gh, gx, gy;
+    for (s = text; (cp = glyph_next(&fs, &s, &f)) != 0; ) {
+        const float scale = f->scale * squeeze, scale_x = f->scale * squeeze_x;
+        int adv, lsb, gx0, gy0, gx1, gy1, gw, gh, gx, gy;
         unsigned char *bmp;
         float xshift;
 
-        if (!cp) break;
-        if (prev)
-            pen += stbtt_GetCodepointKernAdvance(&font, prev, cp) * scale_x;
-        stbtt_GetCodepointHMetrics(&font, cp, &adv, &lsb);
+        if (prev && f == last)
+            pen += stbtt_GetCodepointKernAdvance(&f->f, prev, cp) * scale_x;
+        stbtt_GetCodepointHMetrics(&f->f, cp, &adv, &lsb);
         xshift = pen - (float)(int)pen;
-        stbtt_GetCodepointBitmapBoxSubpixel(&font, cp, scale_x, scale, xshift, 0, &gx0, &gy0, &gx1, &gy1);
+        stbtt_GetCodepointBitmapBoxSubpixel(&f->f, cp, scale_x, scale, xshift, 0, &gx0, &gy0, &gx1, &gy1);
         gw = gx1 - gx0; gh = gy1 - gy0;
         if (gw > 0 && gh > 0) {
             bmp = (unsigned char *)calloc((size_t)gw * gh, 1);
             if (bmp) {
-                stbtt_MakeCodepointBitmapSubpixel(&font, bmp, gw, gh, gw, scale_x, scale, xshift, 0, cp);
+                stbtt_MakeCodepointBitmapSubpixel(&f->f, bmp, gw, gh, gw, scale_x, scale, xshift, 0, cp);
                 for (gy = 0; gy < gh; gy++)
                     for (gx = 0; gx < gw; gx++) {
                         int px = (int)pen + gx0 + gx, py = baseline_y + gy0 + gy;
@@ -453,6 +622,8 @@ static int render_face(const unsigned char *data, int index, const char *text,
         }
         pen += adv * scale_x;
         prev = cp;
+        last = f;
     }
+    faces_close(&fs);
     return 1;
 }

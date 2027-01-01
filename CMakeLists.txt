@@ -1067,6 +1067,8 @@ add_test(NAME crypt_golden
 ez2_core_test(test_abm abm_decode)
 ez2_core_test(test_chartpair chart_pair)
 ez2_core_test(test_bpmline bpm_line)
+ez2_core_test(test_ttf ttf_others)
+target_compile_definitions(test_ttf PRIVATE EZ2_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 ez2_core_test(test_dds dds_bc3)
 ez2_core_test(test_hidbridge hid_bridge)
 

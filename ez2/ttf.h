@@ -70,6 +70,10 @@ int ez2_ttf_render_box(const char *font_path, const char *text,
  * 0 when the face cannot be read. */
 float ez2_ttf_width(const char *font_path, const char *text, float cap_px);
 
+/* How many of its characters no font of this machine has: what the face lacks is taken from
+ * the system's others, and only what none has is drawn as a question mark. -1: no face. */
+int ez2_ttf_missing(const char *font_path, const char *text);
+
 /* A font path may end in `#N` to pick face N of a collection (.ttc).
  *
  * Render `text` (UTF-8) white on black into a top-down RGB buffer of w x h:
