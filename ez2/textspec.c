@@ -513,9 +513,9 @@ static int read_strings(const char *path)
         if (*s == '@') {
             char *k = ez2_trim(s + 1), *v = ez2_trim(eq + 1);
             if (strcmp(k, "cjk") == 0) {
-                static const char *const names[] = { "jp", "kr", "sc", "tc", "hk" };
+                static const char *const names[] = { "jp", "kr", "sc", "tc" };    /* the port's font has these */
                 int q;
-                for (q = 0; q < 5; q++)
+                for (q = 0; q < 4; q++)
                     if (strcmp(v, names[q]) == 0)
                         g_cjk_face = q;
             }

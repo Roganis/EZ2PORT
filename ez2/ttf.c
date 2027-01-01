@@ -116,6 +116,24 @@ int ez2_ttf_find_light(char *out, size_t n)
     return ez2_ttf_find(out, n);
 }
 
+/* One of the port's fonts: beside the program, or in the source tree. */
+static int own_font(const char *name, char *out, size_t n)
+{
+    static const char *const at[] = { "%s/fonts/%s", "%s/../third_party/fonts/%s", "%s/third_party/fonts/%s" };
+    size_t i;
+
+    for (i = 0; g_dir[0] && i < sizeof at / sizeof at[0]; i++) {
+        FILE *f;
+
+        snprintf(out, n, at[i], g_dir, name);
+        if ((f = fopen(out, "rb")) != 0) {
+            fclose(f);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int ez2_ttf_find_cjk(char *out, size_t n, int bold)
 {
     static const char *const regular[] = {
@@ -150,11 +168,15 @@ int ez2_ttf_find_cjk(char *out, size_t n, int bold)
         return 1;
     }
     if (g_dir[0]) {
-        const char *own = bold ? "%s/fonts/cjk-bold.ttf" : "%s/fonts/cjk.ttf";
         char p[2048];
-        snprintf(p, sizeof p, own, g_dir);
+
+        snprintf(p, sizeof p, bold ? "%s/fonts/cjk-bold.ttf" : "%s/fonts/cjk.ttf", g_dir);   /* somebody's own choice */
         f = fopen(p, "rb");
         if (f) { fclose(f); snprintf(out, n, "%s", p); return 1; }
+        if (own_font(bold ? "NotoSansCJK-Bold.ttc" : "NotoSansCJK-Regular.ttc", p, sizeof p)) {
+            snprintf(out, n, "%s", p);
+            return 1;
+        }
     }
     if (bold)
         for (i = 0; i < sizeof bolds / sizeof bolds[0]; i++) {
@@ -338,12 +360,13 @@ static int face_open(stbtt_fontinfo *font, const unsigned char *data, int index)
     return stbtt_InitFont(font, data, stbtt_GetFontOffsetForIndex(data, index));
 }
 
-/* WHAT A FONT LACKS, FROM ANOTHER. Windows' Korean font, the one the names of added songs
- * are set in there, has not every Japanese character, and a font draws a box for what it has
- * not (the owner's cabinet: the third of 彼岸帰航). So where one is missing, the fonts a system
- * comes with are asked: a name in Chinese or Japanese is set whole in the first that has all
- * of it, so that its characters match; else each comes from the first that has it. */
+/* WHAT A FONT LACKS, FROM ANOTHER, where it would draw a box. The port's own are asked first,
+ * so that a name looks the same on every system (the owner, 2027-01-01), then those a system
+ * comes with. A name in Chinese, Japanese or Korean is set whole in the first that has all of
+ * it, so that its characters match; else each comes from the first that has it. */
 static const char *const kOther[] = {
+    "NotoSansCJK-Bold.ttc",                   /* the port's: no folder */
+    "DejaVuSans-Bold.ttf",
     "C:\\Windows\\Fonts\\YuGothB.ttc",        /* Japanese */
     "C:\\Windows\\Fonts\\YuGothR.ttc",
     "C:\\Windows\\Fonts\\meiryob.ttc",
@@ -422,10 +445,18 @@ static int lacks(Faces *fs, const char *text, int *cjk)
 
 static int other_open(int i, Face *f)
 {
+    char own[2048];
+    const char *path = kOther[i];
+
     if (g_other_gone[i])
         return 0;
-    if ((f->slot = font_take(kOther[i])) < 0) {
-        FILE *there = fopen(kOther[i], "rb");
+    if (!strchr(path, '/') && !strchr(path, '\\')) {
+        if (!own_font(path, own, sizeof own))
+            return 0;
+        path = own;
+    }
+    if ((f->slot = font_take(path)) < 0) {
+        FILE *there = fopen(path, "rb");
 
         if (there) fclose(there);       /* every slot is in use just now */
         else       g_other_gone[i] = 1;
