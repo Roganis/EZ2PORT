@@ -5,6 +5,7 @@
 #include "abm.h"
 #include "cardprofile.h"
 #include "cfgdir.h"
+#include "dhkey.h"
 #include "file.h"
 #include "json.h"
 #include "lanecover.h"
@@ -27,11 +28,14 @@
 #define LAST 20                         /* songs played, kept for the live page */
 #define PLAYERS_MAX 1000
 #define WEB_ID 16
-#define NONCES 32
+#define NONCES 128
 #define NONCE_FOR 120                   /* seconds */
 #define WANTS 16                        /* players whose settings the game has still to take */
 #define WANT_FOR 900                    /* seconds: a song and its result, and more */
 #define WANT_MAX 48                     /* settings there can be */
+#define SEATS 16                        /* phones that want to sign in, or did */
+#define SEAT_FOR 7200                   /* seconds: longer than a credit */
+#define DOOR_FOR 150                    /* a code on the game's screen: longer than it is up */
 
 typedef struct Player {
     char           leaf[EZ2_CARD_ID + 1];
@@ -56,8 +60,25 @@ typedef struct Want {
     struct { char key[40]; int v; } set[WANT_MAX];
 } Want;
 
+/* The code on the game's screen for a side (`door`), 0 up: whoever scans it is that card. */
+typedef struct Door {
+    char      leaf[EZ2_CARD_ID + 1];    /* "" = none */
+    char      name[EZ2_RANK_NAME + 1];  /* who is in there, "" = nobody */
+    long long at;
+} Door;
+
+/* A phone that wants to sign in, and what came of it: the game's word. */
+typedef struct Seat {
+    char      leaf[EZ2_CARD_ID + 1];    /* "" = free */
+    char      is[8];                    /* sent, waits, in, out, taken, late, wrong, full, no */
+    int       side;
+    long long at;
+    unsigned  turn;                     /* the last word has the highest */
+} Seat;
+
 struct ez2_phoneapi {
     char       root[2048], exe[2048], build[64], secret[128];
+    char       machine[WEB_ID + 1];     /* which one this is, for a phone that knows several; "" = it cannot tell */
     struct { int tried, ok; ez2_songdb db; } mode[EZ2_MODE_COUNT];
     Player    *p;
     int        n, cap;
@@ -70,6 +91,12 @@ struct ez2_phoneapi {
     struct { char is[33]; long long at; } nonce[NONCES];
     unsigned long long nonces;
     struct { long long at; char *line; } last[LAST];    /* the newest first */
+    Door       door[2];
+    Seat       seat[SEATS];
+    unsigned   seats;
+    char       plays[4][256];           /* sign-ins the game has still to be told of */
+    int        nplays;
+    char       pub[EZ2_DH_HEX + 1];     /* this machine's half of a secret (dhkey.h), once asked for */
 };
 
 /* ---- text that grows ------------------------------------------------------- */
@@ -368,11 +395,67 @@ static void kept(ez2_phoneapi *a, const char *line)
     ez2_json_free(j);
 }
 
+static Seat *seat_of(ez2_phoneapi *a, const char *leaf, long long now)
+{
+    Seat *s = &a->seat[0];
+    int i;
+
+    for (i = 0; i < SEATS; i++)
+        if (strcmp(a->seat[i].leaf, leaf) == 0)
+            return &a->seat[i];
+    for (i = 1; i < SEATS; i++)         /* the oldest */
+        if (a->seat[i].at < s->at)
+            s = &a->seat[i];
+    memset(s, 0, sizeof *s);
+    snprintf(s->leaf, sizeof s->leaf, "%s", leaf);
+    s->at = now;
+    return s;
+}
+
+static int is_leaf(const char *s) { return strlen(s) == EZ2_CARD_ID && strspn(s, "0123456789abcdef") == EZ2_CARD_ID; }
+
+/* `{"ev":"door","side":1,"id":LEAF,"name":"ROGA"}`, with no id when it is closed, and
+ * `{"ev":"seat","side":1,"id":LEAF,"is":"in"}`. */
+static void door_or_seat(ez2_phoneapi *a, const char *line, long long now)
+{
+    const char *err = 0, *id;
+    ez2_json *j = ez2_json_parse(line, strlen(line), &err);
+    const int side = j ? (int)ez2_json_num(j, "side", 0) : 0;
+
+    id = j ? ez2_json_str(j, "id", "") : "";
+    if (side == 1 || side == 2) {
+        if (strcmp(ez2_json_str(j, "ev", ""), "door") == 0) {
+            Door *d = &a->door[side - 1];
+
+            memset(d, 0, sizeof *d);
+            if (is_leaf(id)) {
+                memcpy(d->leaf, id, sizeof d->leaf);
+                snprintf(d->name, sizeof d->name, "%.*s", EZ2_RANK_NAME, ez2_json_str(j, "name", ""));
+                d->at = now;
+            }
+        } else if (is_leaf(id)) {
+            Seat *s = seat_of(a, id, now);
+
+            snprintf(s->is, sizeof s->is, "%.7s", ez2_json_str(j, "is", ""));
+            s->side = side;
+            s->at = now;
+            s->turn = ++a->seats;
+            a->looked = 0;              /* who is in may be new */
+        }
+    }
+    ez2_json_free(j);
+}
+
 void ez2_phoneapi_hear(ez2_phoneapi *a, const char *line, long long now)
 {
     const char *err = 0;
     ez2_json *j;
     char *c;
+
+    if (line && (strncmp(line, "{\"ev\":\"door\"", 12) == 0 || strncmp(line, "{\"ev\":\"seat\"", 12) == 0)) {
+        door_or_seat(a, line, now);
+        return;
+    }
 
     if (line && strncmp(line, "{\"ev\":\"kept\"", 12) == 0) {
         kept(a, line);
@@ -501,6 +584,8 @@ static void hello(ez2_phoneapi *a, Out *o)
 
     put(o, "{\"game\":\"EZ2PORT\",\"proto\":%d,\"build\":", EZ2_PHONE_PROTO);
     put_s(o, a->build);
+    if (a->machine[0])
+        put(o, ",\"machine\":\"%s\"", a->machine);
     put_n(o, ",\"modes\":[", 10);
     for (m = 0; m < EZ2_MODE_COUNT; m++)
         if (listed(m) && a->root[0])
@@ -738,14 +823,96 @@ static const Player *who_is(const ez2_phoneapi *a, const char *q, char by[EZ2_CA
     return 0;
 }
 
-static void me(const ez2_phoneapi *a, Out *o, const char *q)
+/* A player and their rivals, those that are here. */
+#define KEPT (1 + EZ2_CARD_RIVALS)
+static int kept_of(const ez2_phoneapi *a, const Player *p, const Player *of[KEPT])
 {
-    char by[EZ2_CARD_ID + 1];
-    const Player *p = who_is(a, q, by);
+    int i, n = 1;
 
+    of[0] = p;
+    for (i = 0; i < EZ2_CARD_RIVALS; i++)
+        if ((of[n] = player_by(a, p->card.rival[i], 1)) != 0)
+            n++;
+    return n;
+}
+
+/* Another one when /api/keep would say something else. */
+static void stamp_of(const ez2_phoneapi *a, const Player *p, char out[WEB_ID + 1])
+{
+    const Player *of[KEPT];
+    char b[1024], sub[64], path[2048], sum[65];
+    long long t = 0, size = 0;
+    int i, k, n = kept_of(a, p, of);
+
+    snprintf(sub, sizeof sub, "cards/%s.results", p->leaf);
+    if (ez2_cfgfile(sub, path, sizeof path))
+        file_is(path, &t, &size);
+    k = snprintf(b, sizeof b, "%s/%lld/%lld", a->build, t, size);
+    for (i = 0; i < n; i++)
+        k += snprintf(b + k, sizeof b - (size_t)k, "/%s/%lld/%lld/%lld/%lld", of[i]->id, of[i]->card_time,
+                      of[i]->card_size, of[i]->plays_time, of[i]->plays_size);
+    ez2_sha256_hex(b, (size_t)k, sum);
+    memcpy(out, sum, WEB_ID);
+    out[WEB_ID] = 0;
+}
+
+static const Door *door_of(const ez2_phoneapi *a, const char *who, long long now, int *side)
+{
+    char is[65];
+    int i;
+
+    for (i = 0; who[0] && i < 2; i++) {
+        const Door *d = &a->door[i];
+
+        if (!d->leaf[0] || now - d->at > DOOR_FOR || now < d->at)
+            continue;
+        ez2_phoneapi_who(d->leaf, is);
+        if (strcmp(is, who) == 0) {
+            *side = i + 1;
+            return d;
+        }
+    }
+    return 0;
+}
+
+static void me(const ez2_phoneapi *a, Out *o, const char *q, long long now)
+{
+    char by[EZ2_CARD_ID + 1], is[65], who[65];
+    const Player *p = who_is(a, q, by);
+    const Door *d;
+    const Seat *last = 0;
+    int i, n = 0, side = 0;
+
+    arg(q, "who", who, sizeof who);
     put_n(o, "{", 1);
-    if (p)
+    if (p) {
+        another(o, &n);
         put_who(o, p);
+        stamp_of(a, p, is);
+        put(o, ",\"stamp\":\"%.*s\"", WEB_ID, is);
+    }
+    if ((d = door_of(a, who, now, &side)) != 0) {
+        another(o, &n);
+        put(o, "\"door\":{\"side\":%d,\"name\":", side);
+        put_s(o, d->name);
+        put_n(o, "}", 1);
+    }
+    /* one that came by the code has two: the code's own, and the player's it was for */
+    for (i = 0; who[0] && i < SEATS; i++) {
+        const Seat *s = &a->seat[i];
+
+        if (!s->leaf[0] || now - s->at > SEAT_FOR || (last && s->turn < last->turn))
+            continue;
+        ez2_phoneapi_who(s->leaf, is);
+        if (strcmp(is, who) == 0 || (p && strcmp(p->leaf, s->leaf) == 0))
+            last = s;
+    }
+    if (last) {
+        another(o, &n);
+        put(o, "\"seat\":{\"side\":%d,\"is\":", last->side);
+        put_s(o, last->is);
+        put_n(o, "}", 1);
+    }
     put_n(o, "}", 1);
 }
 
@@ -801,26 +968,32 @@ static Want *want_of(ez2_phoneapi *a, const char *leaf, int make, long long now)
     return w;
 }
 
-static void settings(ez2_phoneapi *a, Out *o, const Player *p, long long now)
+static const char *new_nonce(ez2_phoneapi *a, long long now)
 {
     const int at = (int)(a->nonces % NONCES);
+    char b[256], sum[65];
+    const int n = snprintf(b, sizeof b, "EZ2PORT nonce/%s/%lld/%llu", a->secret, now, a->nonces++);
+
+    ez2_sha256_hex(b, n > 0 && n < (int)sizeof b ? (size_t)n : 0, sum);
+    memcpy(a->nonce[at].is, sum, 32);
+    a->nonce[at].is[32] = 0;
+    a->nonce[at].at = now;
+    return a->nonce[at].is;
+}
+
+static void settings(ez2_phoneapi *a, Out *o, const Player *p, long long now)
+{
     const Want *w = want_of(a, p->leaf, 0, now);
     ez2_card c = p->card;
     const char *key;
-    char b[256], sum[65];
     int i, v, lo, hi;
 
     for (i = 0; w && i < w->sets; i++)
         ez2_card_set(&c, w->set[i].key, w->set[i].v);
     ez2_covers_clamp(&c.covers);
-    i = snprintf(b, sizeof b, "EZ2PORT nonce/%s/%lld/%llu", a->secret, now, a->nonces++);
-    ez2_sha256_hex(b, i > 0 && i < (int)sizeof b ? (size_t)i : 0, sum);
-    memcpy(a->nonce[at].is, sum, 32);
-    a->nonce[at].is[32] = 0;
-    a->nonce[at].at = now;
     put_n(o, "{", 1);
     put_who(o, p);
-    put(o, ",\"nonce\":\"%s\",\"waits\":%d,\"covers\":[", a->nonce[at].is, w != 0);
+    put(o, ",\"nonce\":\"%s\",\"waits\":%d,\"covers\":[", new_nonce(a, now), w != 0);
     for (i = 0; i < EZ2_COVER_DESIGNS; i++) {
         put_n(o, ",", i ? 1 : 0);
         put_s(o, ez2_cover_name(i));
@@ -893,9 +1066,125 @@ static int set(ez2_phoneapi *a, const Player *p, const char *by, const char *q, 
     return 1;
 }
 
+/* ---- a phone signs in ----------------------------------------------------------- */
+
+static void half(const ez2_phoneapi *a, unsigned char mine[32])
+{
+    char b[256], sum[65];
+    const int n = snprintf(b, sizeof b, "EZ2PORT exchange/%s", a->secret);
+
+    ez2_sha256_hex(b, n > 0 && n < (int)sizeof b ? (size_t)n : 0, sum);
+    unhex(sum, mine, 32);
+}
+
+/* What a phone needs before it asks to sign in: a number to sign over, and this machine's
+ * half of the secret that hides the card's file name, for one that is new here. */
+static void door(ez2_phoneapi *a, Out *o, long long now)
+{
+    unsigned char mine[32];
+
+    if (!a->pub[0] && a->secret[0]) {
+        half(a, mine);
+        ez2_dh_public(mine, a->pub);
+    }
+    put(o, "{\"nonce\":\"%s\",\"pub\":\"", new_nonce(a, now));
+    put_n(o, a->pub, strlen(a->pub));
+    put_n(o, "\"}", 2);
+}
+
+/* The file name that a new phone sends: 16 hex digits under 16 others, which are made of
+ * the secret both have and the request's own number. */
+static int unbox(const ez2_phoneapi *a, const char *q, char leaf[EZ2_CARD_ID + 1])
+{
+    unsigned char mine[32];
+    char pub[EZ2_DH_HEX + 1], box[EZ2_CARD_ID + 1], nonce[40], both[EZ2_DH_HEX + 1], sum[65], *b;
+    int i;
+
+    arg(q, "pub", pub, sizeof pub);
+    arg(q, "box", box, sizeof box);
+    arg(q, "nonce", nonce, sizeof nonce);
+    if (!a->secret[0] || !is_leaf(box) || !(b = (char *)malloc(EZ2_DH_HEX + 80)))
+        return 0;
+    half(a, mine);
+    i = ez2_dh_shared(mine, pub, both);
+    if (i)
+        ez2_sha256_hex(b, (size_t)snprintf(b, EZ2_DH_HEX + 80, "EZ2PORT new/%s/%s", nonce, both), sum);
+    free(b);
+    for (; i && i <= EZ2_CARD_ID; i++)
+        leaf[i - 1] = "0123456789abcdef"[hex(box[i - 1]) ^ hex(sum[i - 1])];
+    leaf[EZ2_CARD_ID] = 0;
+    return i > 0;
+}
+
+static int has_nonce(const ez2_phoneapi *a, const char *q)
+{
+    char b[40];
+    int i;
+
+    arg(q, "nonce", b, sizeof b);
+    for (i = 0; b[0] && i < NONCES; i++)
+        if (strcmp(a->nonce[i].is, b) == 0)
+            return 1;
+    return 0;
+}
+
+/* To the game it goes: it asks whoever stands there, and says what came of it (Seat). */
+static int sign_in(ez2_phoneapi *a, const char *q, long long now)
+{
+    char by[EZ2_CARD_ID + 1], who[65], is[65], name[EZ2_RANK_NAME + 1] = "", code[8] = "", b[64];
+    const Player *p = who_is(a, q, by);
+    const Door *d = 0;
+    int side, at = 0;
+    Seat *s;
+
+    if (!has_nonce(a, q) || a->nplays == (int)(sizeof a->plays / sizeof a->plays[0]))
+        return 0;
+    arg(q, "who", who, sizeof who);
+    arg(q, "side", b, sizeof b);
+    side = b[0] && !b[1] ? b[0] - '0' : 0;
+    if ((d = door_of(a, who, now, &at)) != 0)
+        side = at;
+    if (!p && d) {
+        memcpy(by, d->leaf, sizeof by);
+    } else if (!p) {
+        if (!unbox(a, q, by))
+            return 0;
+        ez2_phoneapi_who(by, is);
+        if (strcmp(is, who) != 0)
+            return 0;
+    }
+    if ((side != 1 && side != 2) || !signed_by(a, by, q, now))
+        return 0;
+    if (!p) {
+        arg(q, "name", b, sizeof b);
+        ez2_card_name(b, name);
+        arg(q, "code", code, sizeof code);
+        if (code[0] && (!d || strlen(code) != 6 || strspn(code, "0123456789") != 6))
+            return 0;
+        if (!name[0] && !code[0] && !(d && d->name[0]))
+            return 0;
+    }
+    snprintf(a->plays[a->nplays++], sizeof a->plays[0],
+             "{\"ev\":\"play\",\"id\":\"%s\",\"side\":%d,\"new\":%d,\"door\":%d,\"name\":\"%s\",\"code\":\"%s\"}\n",
+             p ? p->leaf : by, side, !p, d != 0, name, code);
+    s = seat_of(a, p ? p->leaf : by, now);
+    snprintf(s->is, sizeof s->is, "sent");
+    s->side = side;
+    s->at = now;
+    s->turn = ++a->seats;
+    return 1;
+}
+
 int ez2_phoneapi_tell(ez2_phoneapi *a, char *line, size_t cap)
 {
     int i, k;
+
+    if (a->nplays) {
+        const int n = snprintf(line, cap, "%s", a->plays[0]);
+
+        memmove(a->plays[0], a->plays[1], (size_t)--a->nplays * sizeof a->plays[0]);
+        return n > 0 && (size_t)n < cap;
+    }
 
     for (i = 0; i < WANTS; i++) {
         Want *w = &a->want[i];
@@ -950,6 +1239,101 @@ static void results(Out *o, const Player *p)
         free(all);
     }
     put_n(o, "]}", 2);
+}
+
+/* ---- what a phone keeps ----------------------------------------------------------
+ * A player's scores and their rivals', for when there is no game to ask: the answers that
+ * /api/player and /api/results give, with the songs that are in them and no others. */
+
+static void mark(ez2_phoneapi *a, unsigned char *in[EZ2_MODE_COUNT], int m, const char *key)
+{
+    const ez2_songdb *db = m >= 0 && m < EZ2_MODE_COUNT && listed(m) ? songs_of(a, m) : 0;
+    const ez2_song_entry *e = db && key[0] ? ez2_songdb_find(db, key) : 0;
+
+    if (e && (in[m] || (in[m] = (unsigned char *)calloc((size_t)db->count, 1)) != 0))
+        in[m][e - db->entries] = 1;
+}
+
+static int has_any(const Player *p, int m)
+{
+    int i;
+
+    for (i = 0; i < p->book.n; i++)
+        if (p->book.p[i].mode == m)
+            return 1;
+    for (i = 0; i < p->book.nfail; i++)
+        if (p->book.fail[i].mode == m)
+            return 1;
+    return p->card.recent[m][0][0] != 0;
+}
+
+static void keep(ez2_phoneapi *a, Out *o, const Player *p, long long now)
+{
+    unsigned char *in[EZ2_MODE_COUNT] = { 0 };
+    const Player *of[KEPT];
+    const ez2_json *r;
+    const char *err = 0;
+    ez2_json *j;
+    Out last = { 0, 0, 0, 0 };
+    char is[WEB_ID + 1];
+    int i, k, m, n, got, some;
+
+    n = kept_of(a, p, of);
+    stamp_of(a, p, is);
+    results(&last, p);
+    for (i = 0; i < n; i++) {
+        for (k = 0; k < of[i]->book.n; k++)
+            mark(a, in, of[i]->book.p[k].mode, of[i]->book.p[k].key);
+        for (k = 0; k < of[i]->book.nfail; k++)
+            mark(a, in, of[i]->book.fail[k].mode, of[i]->book.fail[k].key);
+        for (m = 0; m < EZ2_MODE_COUNT; m++)
+            for (k = 0; k < EZ2_CARD_RECENT && of[i]->card.recent[m][k][0]; k++)
+                mark(a, in, m, of[i]->card.recent[m][k]);
+    }
+    j = last.bad ? 0 : ez2_json_parse(last.s, last.n, &err);
+    for (r = j && ez2_json_get(j, "results") ? ez2_json_get(j, "results")->first : 0; r; r = r->next)
+        mark(a, in, (int)ez2_mode_from_name(ez2_json_str(r, "mode", "")), ez2_json_str(r, "key", ""));
+    ez2_json_free(j);
+
+    put(o, "{\"machine\":\"%s\",\"stamp\":\"%s\",\"at\":%lld,\"me\":{", a->machine, is, now);
+    put_who(o, p);
+    put_n(o, "},\"songs\":{", 11);
+    for (m = some = 0; m < EZ2_MODE_COUNT; m++) {
+        const ez2_songdb *db = in[m] ? songs_of(a, m) : 0;
+
+        if (!db)
+            continue;
+        put(o, "%s\"%s\":[", some++ ? "," : "", ez2_mode_name((ez2_mode)m));
+        for (i = got = 0; i < db->count; i++) {
+            if (!in[m][i])
+                continue;
+            another(o, &got);
+            put_n(o, "{", 1);
+            put_song(o, &db->entries[i]);
+            put_n(o, "}", 1);
+        }
+        put_n(o, "]", 1);
+    }
+    put_n(o, "},\"players\":{", 13);
+    for (i = 0; i < n; i++) {
+        put(o, "%s\"%s\":{", i ? "," : "", of[i]->id);
+        for (m = some = 0; m < EZ2_MODE_COUNT; m++) {
+            if (!listed(m) || !has_any(of[i], m))
+                continue;
+            put(o, "%s\"%s\":", some++ ? "," : "", ez2_mode_name((ez2_mode)m));
+            player(a, o, of[i], m);
+        }
+        put_n(o, "}", 1);
+    }
+    put_n(o, "},\"results\":", 12);
+    if (last.bad)
+        o->bad = 1;
+    else
+        put_n(o, last.s, last.n);
+    put_n(o, "}", 1);
+    free(last.s);
+    for (m = 0; m < EZ2_MODE_COUNT; m++)
+        free(in[m]);
 }
 
 /* ---- the disc ----------------------------------------------------------------- */
@@ -1043,12 +1427,21 @@ void ez2_phoneapi_ask(ez2_phoneapi *a, const char *target, long long now, ez2_ph
         else
             r->status = 404;
     } else if (IS("/api/me")) {
-        me(a, &o, q);
-    } else if (IS("/api/results")) {
+        me(a, &o, q, now);
+    } else if (IS("/api/door")) {
+        door(a, &o, now);
+    } else if (IS("/api/play")) {
+        if (sign_in(a, q, now))
+            put_n(&o, "{\"ok\":1}", 8);
+        else
+            r->status = 404;
+    } else if (IS("/api/results") || IS("/api/keep")) {
         const Player *p;
 
         arg(q, "id", key, sizeof key);
-        if ((p = player_by(a, key, 0)) != 0)
+        if ((p = player_by(a, key, 0)) != 0 && IS("/api/keep"))
+            keep(a, &o, p, now);
+        else if (p)
             results(&o, p);
         else
             r->status = 404;
@@ -1109,6 +1502,12 @@ ez2_phoneapi *ez2_phoneapi_open(const char *root, const char *exe, const char *b
     snprintf(a->exe, sizeof a->exe, "%s", exe ? exe : "");
     snprintf(a->build, sizeof a->build, "%s", build ? build : "");
     snprintf(a->secret, sizeof a->secret, "%s", secret ? secret : "");
+    if (a->secret[0]) {
+        char b[256], sum[65];
+
+        ez2_sha256_hex(b, (size_t)snprintf(b, sizeof b, "EZ2PORT machine/%s", a->secret), sum);
+        memcpy(a->machine, sum, WEB_ID);
+    }
     return a;
 }
 

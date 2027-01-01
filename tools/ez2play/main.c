@@ -1232,8 +1232,8 @@ tables_done:
                 (void)ezPluginStartArgs(args);
             }
         }
-        if (reader || fake_card || (plugin_cmd && plugin_cmd[0]))
-            cards_open(root, fake_card);
+        if (reader || fake_card || (plugin_cmd && plugin_cmd[0]) || g_cfg.phones)
+            cards_open(root, fake_card, reader || (plugin_cmd && plugin_cmd[0]));
     }
     if (!export_arg)
         phones_open(root, exe);

@@ -2,15 +2,18 @@
  *
  * They only show: what the cabinet answers (ez2/phoneapi.h) comes through the same origin
  * the page has, which Main.java passes on to the game's address. `Phone` is the phone's own
- * side, the card; without it, in a browser, the pages that need the game still work.
+ * side, the card. Without it this is a browser's page, which the game itself serves, and the
+ * card is the one it was given by the code on the game's screen (key.js).
  *
  * NAMES AND TITLES ARE SOMEBODY ELSE'S TEXT: they are put in as text, never as HTML. */
 'use strict';
-const phone = window.Phone ? JSON.parse(Phone.state()) : { id: '', who: '', nfc: 'none', host: '' };
+const recall = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const store = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* it is asked again */ } };
+const phone = window.Phone ? JSON.parse(Phone.state()) : { id: '', who: '', nfc: 'web', host: location.host };
 const TIER = ['NM', 'HD', 'SHD', 'EX'], GRADE = ['', 'F', 'E', 'D', 'C', 'B', 'A', 'S', 'S1', 'S2', 'S3', 'S4'];
 const $ = id => document.getElementById(id);
-const G = { modes: [], mode: 'StreetMix', songs: {}, me: null, mine: {}, up: false, filter: 'every', text: '' };
-let turn = 0, timer = 0;                    // the page being shown, and its next look
+const G = { modes: [], mode: 'StreetMix', songs: {}, me: null, up: false, filter: 'every', text: '' };
+let turn = 0, timer = 0, opened = 0;        // the page being shown, its next look, and since when
 
 /* el('div.a.b', {onclick}, children...): strings become text. */
 function el(what, more, ...kids) {
@@ -24,7 +27,9 @@ const n = v => Number(v).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-US');
 const pts = v => (v / 10).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const words = m => m.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^(\d+)([A-Z])/, '$1 $2').toUpperCase();
 const scale = f => 'scaleX(' + Math.max(0, Math.min(1, f || 0)) + ')';
-const go = (...at) => { location.hash = at.map(encodeURIComponent).join('/'); };
+const go = (...at) => { location.hash = at[0] === 'card' ? home() : at.map(encodeURIComponent).join('/'); };
+const home = () => !window.Phone && phone.id ? 'k=' + phone.id : 'card';     // what the Home Screen keeps
+const here = () => { const at = location.hash.slice(1); return !at || at.startsWith('k=') ? 'card' : at; };
 
 function grade(g, failed) {
   if (failed) return el('div.grade.gf', null, 'F');
@@ -37,8 +42,10 @@ const empty = t => el('div.empty', null, t);
 /* ---- the game ---- */
 
 async function ask(path, q) {
+  if (G.view && !GAMES.test(path)) return told(G.view, path, q || {});
   const u = new URL(path, location.origin);
   for (const k in q || {}) u.searchParams.set(k, q[k]);
+  if (/^\/api\/(set|play)$/.test(path)) u.search = Key.sign(phone.id, u.search.slice(1));
   const stop = new AbortController(), late = setTimeout(() => stop.abort(), 15000);
   try {
     const r = await fetch(u, { signal: stop.signal });
@@ -63,14 +70,139 @@ function linked(on) {
   }
 }
 
-async function hello() {
+/* Which game it is, and who has this card there. Two that ask at once get one answer. */
+let greeting = null;
+const hello = () => greeting || (greeting = greet().finally(() => { greeting = null; }));
+async function greet() {
   const h = await ask('/api/hello');
   if (!h || h.game !== 'EZ2PORT') throw new Error('not the game');
-  G.modes = h.modes;
+  if (phone.next) await given();
+  const me = phone.who ? await ask('/api/me', { who: phone.who }) : null;
+  G.game = { machine: h.machine, modes: h.modes, me: me && me.id ? me : null, seat: me && me.seat };
+  if (!G.pin) see(null);
+}
+
+/* ---- a browser's card ---- */
+
+function use(id) {
+  phone.id = id;
+  phone.who = id ? Key.who(id) : '';
+  store('card', id || null);
+}
+if (!window.Phone) {
+  const link = location.hash.startsWith('#k=') ? Key.number(location.hash.slice(3)) : '', had = Key.number(recall('card'));
+  use(had || link);
+  if (link && link !== phone.id) phone.next = link;
+  else if (link && !had) phone.scanned = true;
+}
+/* Another code was scanned. A player this page has already stays, and is who wants to play there. */
+async function given() {
+  const id = phone.next, was = await ask('/api/me', { who: phone.who }), at = await ask('/api/me', { who: Key.who(id) });
+  phone.next = '';
+  if (!was || !was.id) use(id);
+  history.replaceState(null, '', '#' + home());
+  if (at && at.door) location.hash = 'play/' + at.door.side;
+}
+const ready = () => G.modes.length ? null : hello();
+
+/* ---- the scores kept in the phone, for where there is no game ----
+ * /api/keep has the answers of several requests in one; told() gives them as the game would,
+ * so that the pages do not know the difference. One a game: a cabinet and a PC at home are
+ * two. Only the app keeps any: a page of a plain address has nowhere that lasts. */
+const GAMES = /^\/api\/(hello|me|live|settings|set|keep|door|play|new)$/;        // what only the game can say
+const KEEPS = !!(window.Phone && Phone.kept), COPY = {};
+
+function copies() {                         // this card's, the newest first
+  return Object.values(COPY).filter(c => c.who === phone.who).sort((a, b) => b.at - a.at);
+}
+if (KEEPS) for (const g of Phone.kept().split(' ').filter(Boolean)) {
+  try {
+    const c = JSON.parse(Phone.copy(g));
+    c.at = Math.max(c.at, +recall('seen.' + g) || 0);
+    COPY[g] = c;
+  } catch (e) { /* not one */ }
+}
+
+/* Whose scores the pages show: a copy's, or with none the game's own. */
+function see(view) {
+  if (view !== G.view) { G.songs = {}; G.gem = undefined; }
+  G.view = view;
+  G.modes = view ? Object.keys(view.songs) : G.game ? G.game.modes : [];
+  G.me = view ? view.me : G.game ? G.game.me : null;
   if (!G.modes.includes(G.mode)) G.mode = G.modes[0] || G.mode;
-  if (phone.who) {
-    const me = await ask('/api/me', { who: phone.who });
-    G.me = me && me.id ? me : null;
+  $('kept').textContent = view ? W('asof').replace('%d', day(view.at)).replace('%a', view.host) : '';
+}
+/* No game: the one that was asked last, or the newest. */
+function offline() {
+  const all = copies();
+  if (G.view || !all.length) return !!G.view;
+  see(all.find(c => G.game && c.machine === G.game.machine) || all[0]);
+  return true;
+}
+
+function told(v, path, q) {
+  const one = id => {
+    const of = v.players[id], r = of && (Object.values(of).find(x => x.mode === x.of.mode) || Object.values(of)[0]);
+    return r || (id === v.me.id ? { ...v.me, mode: '', rank: {}, stages: 0, rivals: [], of: { mode: '' } } : null);
+  };
+  const none = mode => ({ mode, plays: [], fails: [], recent: [], rows: [] });
+  if (path === '/api/songs') return { songs: v.songs[q.mode] || [] };
+  if (path === '/api/players') return { players: Object.keys(v.players).map(one).filter(Boolean) };
+  if (path === '/api/results') return q.id === v.me.id ? v.results : null;
+  if (path === '/api/player') {
+    const r = one(q.id), mode = q.mode || (r && r.of.mode) || G.mode;
+    return r && { ...r, of: (v.players[q.id][mode] || { of: none(mode) }).of };
+  }
+  if (path === '/api/song') {
+    const s = (v.songs[q.mode] || []).find(x => x.key.toLowerCase() === q.key.toLowerCase());
+    return s ? { ...s, charts: s.lv.map((lv, tier) => ({ lv, tier, players: Object.keys(v.players).flatMap(id => {
+      const p = told(v, '/api/player', { id, mode: q.mode });
+      return p.of.plays.filter(x => x.tier === tier && x.key.toLowerCase() === s.key.toLowerCase()).map(x => ({ ...x, id, name: p.name }));
+    }).sort((a, b) => b.score - a.score || b.ach - a.ach) })).filter(c => c.lv > 0) } : null;
+  }
+  return null;
+}
+
+/* The game has scores that the phone does not. */
+async function keepUp() {
+  const { machine, me } = G.game;
+  if (!KEEPS || !machine || !me) return;
+  const had = COPY[machine], at = Math.floor(Date.now() / 1000);
+  if (had && had.who === phone.who && had.stamp === me.stamp) {
+    had.at = at;
+    had.host = phone.host;
+  } else {
+    const who = phone.who, c = await ask('/api/keep', { id: me.id });
+    if (!c || c.machine !== machine || who !== phone.who) return;
+    Object.assign(c, { who, at, host: phone.host });
+    if (!Phone.keep(machine, JSON.stringify(c))) return;
+    COPY[machine] = c;
+  }
+  store('seen.' + machine, at);
+}
+
+/* The phone and the game stay in touch: a song played is kept soon after it. */
+let beats = 0, heart = 0;
+async function beat() {
+  clearTimeout(heart);
+  if (beats) return;
+  beats = 1;
+  let next = 20000;
+  const view = G.view;
+  try {
+    if (document.hidden) next = 1000;
+    else {
+      await hello();
+      if ($('lost') || (view && !G.view && (here() === 'card' || Date.now() - opened < 5000))) open_();
+      await keepUp();
+    }
+  } catch (e) {
+    if (window.Phone) Phone.find();
+    if ($('lost')) $('lost').textContent = why();
+    next = 3000;
+  } finally {
+    beats = 0;
+    heart = setTimeout(beat, next);
   }
 }
 
@@ -145,28 +277,113 @@ function long(list, make, room) {           // rows as they are scrolled to: a l
 /* ---- the card ---- */
 
 function card() {
-  const id = phone.id.replace(/(.{4})(?!$)/g, '$1 ');
   const draw = () => {
+    const id = phone.id.replace(/(.{4})(?!$)/g, '$1 ');
     const nfc = phone.nfc === 'ready' && phone.read ? 'read' : phone.nfc;
     show(el('div.card', null, el('div.head', null, 'EZ2PORT'),
         el('div.name', null, G.me ? G.me.name : ''), el('div.id', null, id), G.gem !== undefined && G.me ? gem(G.gem) : null),
-      el('button.nfc.' + nfc, { style: 'display:block;width:100%', onclick: () => phone.nfc === 'off' && Phone.settings() }, W(nfc)),
-      G.me ? el('div.acts', null, el('button.act.main', { onclick: () => go('settings') }, W('settings')),
+      window.Phone ? el('button.nfc.' + nfc, { style: 'display:block;width:100%', onclick: () => phone.nfc === 'off' && Phone.settings() }, W(nfc)) : null,
+      G.up && !G.view ? el('div.acts', null, el('button.act.main', { onclick: () => go('play') }, W(!phone.id ? 'start' : 'play'))) : null,
+      G.me ? el('div.acts', null, el('button.act', { onclick: () => go('settings') }, W('settings')),
         el('button.act', { onclick: () => go('results', G.me.id) }, W('results'))) : null,
-      el('div.note', null, G.up && !G.me ? W('unknown') : W('note')),
+      el('div.note.lines', null, window.Phone ? G.up && !G.view && !G.me ? W('unknown') : W(KEEPS ? 'notekept' : 'note') : !phone.id ? W('scan')
+        : W('number') + (navigator.standalone || matchMedia('(display-mode: standalone)').matches ? '' : '\n\n' + W('tohome'))),
+      !window.Phone && phone.id ? el('div.acts', null, el('button.act', { onclick: e => {
+        if (e.target.textContent !== W('sure')) return void (e.target.textContent = W('sure'));
+        use('');
+        G.game = null;
+        see(null);
+        location.replace('#card');
+      } }, W('leave'))) : null,
+      copies().length ? el('div.acts', null, el('button.act', { onclick: () => go('kept') }, W('h_kept'))) : null,
       window.Phone ? el('div.acts', null, el('button.act', { onclick: () => Phone.save() }, W('save')),
         el('button.act', { onclick: () => Phone.bring() }, W('bring'))) : null);
   };
   draw();
   card.draw = draw;
+  if (phone.scanned && !(phone.scanned = false)) setTimeout(() => go('play'), 0);
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     if (G.me) {
       const p = await ask('/api/player', { id: G.me.id });
       if (p && p.rank[p.mode]) G.gem = p.rank[p.mode].tier;
     }
     if (now === turn) draw();
+  };
+}
+
+/* ---- signing in from here: the game asks for START, unless the code on its screen was scanned ---- */
+
+function play(at) {
+  const say = el('div.nfc'), box = el('div'), side = s => s + 'P';
+  let drawn = false, sent = 0;
+  show(say, box);
+  say.textContent = W('loading');
+  async function want(me, q) {
+    const now = turn;
+    if (sent) return;
+    sent = 1;
+    say.textContent = W('asking');
+    say.className = 'nfc';
+    let ok = null;
+    try {
+      const d = await ask('/api/door');
+      ok = d && await ask('/api/play', { who: phone.who, nonce: d.nonce, ...q, ...(me.id || me.door ? {} : Key.hide(phone.id, d)) });
+    } catch (e) { /* as a no */ }
+    if (now !== turn) return;
+    sent = ok ? 2 : 0;
+    if (ok) box.replaceChildren();
+    else say.textContent = W('p_no');
+  }
+  const field = (title, more, label, then) => {
+    const i = el('input', { 'aria-label': title, autocomplete: 'off', spellcheck: false, ...more }), f = () => i.value.trim() ? then(i.value.trim()) : i.focus();
+    i.onkeydown = e => { if (e.key === 'Enter') f(); };
+    return [head(title), el('div.find', { style: 'margin-top:4px' }, i), label ? el('div.acts', null, el('button.act.main', { onclick: f }, label)) : null, i];
+  };
+  const sides = then => el('div.acts', { style: 'padding:22px 16px' }, [1, 2].map(s => el('button.act.side' + (s === +at ? '.main' : ''), { onclick: () => then(s) }, side(s))));
+  const name = { maxLength: 8, autocapitalize: 'characters', placeholder: W('name8') };
+  const had = () => field(W('hadone'), { autocapitalize: 'characters', placeholder: 'E4…' }, W('use'), async t => {
+    const id = Key.number(t), me = id && await ask('/api/me', { who: Key.who(id) }).catch(() => null), now = await ask('/api/me', { who: phone.who }).catch(() => null);
+    if (!me || !me.id) return void (say.textContent = W('nonumber'));
+    use(id);
+    G.game = null;
+    location.replace('#play/' + (now && now.door ? now.door.side : ''));
+    open_();
+  }).slice(0, 3);
+  function draw(r) {
+    const seat = r.seat && r.seat.is === 'in' ? r.seat : null, door = r.door && !r.id ? r.door : null;
+    if (!sent) say.textContent = seat ? W('p_in', side(seat.side)) : door ? W(door.name ? 'addto' : 'newat', door.name || side(door.side)) : r.id ? W('whichside', r.name) : window.Phone ? W('newhere') : W('scan');
+    if (door && door.name) return void box.replaceChildren(el('div.acts', null, el('button.act.main', { onclick: () => want(r, {}) }, W('addit'))));
+    if (door) return void box.replaceChildren(...field(W('newplayer'), name, W('play'), t => want(r, { name: t })).slice(0, 3),
+      ...field(W('hascode'), { maxLength: 7, inputMode: 'numeric', placeholder: '000 000' }, W('play'), t => want(r, { code: t.replace(/\D/g, '') })).slice(0, 3), ...had());
+    if (r.id) return void box.replaceChildren(sides(s => want(r, { side: s })), el('div.note', null, W('startnote')));
+    if (!window.Phone) return void box.replaceChildren(...had());
+    const f = field(W('newplayer'), name, '', () => 0), i = f.pop();
+    box.replaceChildren(...f.filter(Boolean), sides(s => i.value.trim() ? want(r, { side: s, name: i.value.trim() }) : i.focus()), el('div.note', null, W('startnote')));
+  }
+  return async () => {
+    const now = turn;
+    await hello();
+    const r = phone.who ? await ask('/api/me', { who: phone.who }) || {} : {};
+    if (now !== turn) return 0;
+    if (!drawn) { drawn = true; draw(r); }
+    const is = r.seat ? r.seat.is : '';
+    if (sent === 2 && is && is !== 'sent') {
+      if (is === 'waits') say.textContent = W('p_waits', side(r.seat.side));
+      else {
+        sent = 0;
+        say.textContent = W('p_' + is, side(r.seat.side));
+        say.className = 'nfc' + (is === 'in' ? ' read' : ' off');
+        if (is !== 'in') { const t = say.textContent; draw(r); say.textContent = t; }
+        else {
+          await hello();
+          if (now !== turn) return 0;
+          box.replaceChildren(el('div.acts', null, el('button.act.main', { onclick: () => go('live') }, W('live')), el('button.act', { onclick: () => go('card') }, W('card'))));
+        }
+      }
+    }
+    return sent === 2 ? 700 : 3000;
   };
 }
 
@@ -177,6 +394,7 @@ const nameOf = s => s.name || W('guest', s.side);
 
 function live() {
   let had = '', at = -1;
+  const self = () => G.game && G.game.me ? G.game.me.id : '';   // a copy of another game's has other ids
   const top = el('div'), last = el('div');
   show(top, last);
   top.append(empty(W('loading')));
@@ -215,7 +433,7 @@ function live() {
     });
   }
   function played(l) {
-    const rows = l.flatMap(r => r.sides.map(d => el('button.row' + (G.me && d.id === G.me.id ? '.me' : ''),
+    const rows = l.flatMap(r => r.sides.map(d => el('button.row' + (d.id && d.id === self() ? '.me' : ''),
       { onclick: () => go('song', r.mode, r.song.key) },
       el('div.what', null, el('b', null, r.song.title), el('small', null, nameOf(d) + ' · ' + ago(r.ago))),
       el('div.num', null, n(d.score), el('small', null, TIER[d.tier] + ' ' + d.lv)), grade(d.grade, d.failed))));
@@ -232,6 +450,7 @@ function live() {
       at = r.turn;
       numbers(r);
       played(r.last);
+      if (r.at === 'result') { clearTimeout(heart); heart = setTimeout(beat, 3000); }
     }
     return 1000;
   };
@@ -263,7 +482,7 @@ function list() {
   find.oninput = () => { G.text = find.value; clearTimeout(soon); soon = setTimeout(() => s && draw(), 150); };
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     strip(G.modes, G.mode, m => { G.mode = m; open_(); });
     const got = await Promise.all([songs(G.mode), mine(G.mode)]);
     if (now !== turn) return 0;
@@ -276,7 +495,7 @@ function song(mode, key) {
   show(empty(W('loading')));
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     const [r, me] = await Promise.all([ask('/api/song', { mode, key }), G.me ? ask('/api/player', { id: G.me.id, mode }) : null]);
     if (now !== turn) return 0;
     if (!r) return void show(empty(W('nosongs')));
@@ -286,8 +505,8 @@ function song(mode, key) {
     const draw = c => {
       tabs.replaceChildren(...r.charts.map(x => el('button' + (x === c ? '.on' : ''), { onclick: () => draw(x) }, TIER[x.tier] + ' ' + x.lv)));
       const own = G.me && c.players.find(p => p.id === G.me.id);
-      body.replaceChildren(head(W('machine')),
-        ...(c.machine.length ? c.machine.map((m, i) => el('div.row', null, el('div.no', null, String(i + 1)),
+      body.replaceChildren(...(c.machine ? [head(W('machine'))] : []),
+        ...(!c.machine ? [] : c.machine.length ? c.machine.map((m, i) => el('div.row', null, el('div.no', null, String(i + 1)),
           el('div.what', null, el('b', null, m.name)), el('div.num', null, n(m.score)), grade(m.grade))) : [empty(W('noscore'))]),
         head(W('best')),
         ...(c.players.length ? c.players.map((p, i) => {
@@ -298,7 +517,7 @@ function song(mode, key) {
         }) : [empty(W('noscore'))]));
     };
     show(art, el('div.song', null, el('b', null, r.title), el('span', null, words(mode)), r.artist ? el('em', null, r.artist) : null), tabs, body);
-    if (r.charts.length) draw(r.charts.find(c => c.tier === G.tier) || r.charts[0]);
+    if (r.charts.length) draw(r.charts.find(c => c.tier === G.tier) || (G.view && r.charts.find(c => c.players.length)) || r.charts[0]);
   };
 }
 
@@ -308,7 +527,7 @@ function people() {
   show(empty(W('loading')));
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     const r = await ask('/api/players');
     if (now !== turn) return 0;
     const ranked = G.modes.filter(m => r.players.some(p => p.rank[m]));
@@ -330,7 +549,7 @@ function person(id, mode) {
   show(empty(W('loading')));
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     const p = await ask('/api/player', mode ? { id, mode } : { id });
     if (!p) return void show(empty(W('noplayers')));
     const m = p.of.mode, self = G.me && id === G.me.id;
@@ -364,7 +583,7 @@ function person(id, mode) {
       el('div.way', null, el('div.t' + c, { style: 'transform:' + scale((o.pct || 0) / 100) })),
       el('div.note', { style: 'padding-right:16px' }, !o.pts ? W('norank') : o.next ? W('topoints', pts(o.next)) : W('top')),
       won + lost ? el('div.note', { style: 'padding-top:12px' }, W('versus').replace('%a', won).replace('%b', lost)) : null,
-      el('div.acts', null, el('button.act', { onclick: () => go('results', id) }, W('results'))),
+      G.view && !self ? null : el('div.acts', null, el('button.act', { onclick: () => go('results', id) }, W('results'))),
       p.rivals.length ? [head(W('rivals')), el('div.chips', { style: 'padding-top:4px' }, p.rivals.map(r => el('button', { onclick: () => go('player', r.id, m) }, r.name)))] : null,
       fold(W('classic'), (o.rows || []).slice(0, o.hot), worth), fold(W('bms'), (o.rows || []).slice(o.hot), worth),
       fold(W('recent'), o.recent.map(song_), x => songRow(x, m, null)), fold(W('plays'), plays, play),
@@ -447,7 +666,7 @@ function settings() {
   }
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     const r = await ask('/api/settings', { who: phone.who });
     if (now !== turn) return 0;
     if (!r) return void show(empty(W('unknown')));
@@ -467,7 +686,7 @@ function results(id) {
   show(empty(W('loading')));
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     const r = await ask('/api/results', { id });
     const list = r ? r.results : [], of = [];
     for (const x of list) of.push(await titleOf(x));
@@ -512,7 +731,7 @@ function result(id, t) {
   show(empty(W('loading')));
   return async () => {
     const now = turn;
-    if (!G.modes.length) await hello();
+    await ready();
     const r = await ask('/api/results', { id }), x = r && r.results.find(y => String(y.t) === t);
     if (!x) return void (now === turn && show(empty(W('noresults'))));
     const s = await titleOf(x);
@@ -536,14 +755,35 @@ function result(id, t) {
   };
 }
 
+/* ---- the copies there are ---- */
+
+const day = t => new Date(t * 1000).toLocaleString(LANG === 'fr' ? 'fr-FR' : 'en-US', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+function kept() {
+  const pin = c => { G.pin = !!c; store('pin', c ? c.machine : null); see(c); go('players'); };
+  const row = (c, sure) => el('div.row' + (G.view === c ? '.me' : ''), null,
+    el('button.what', { onclick: () => pin(c) }, el('b', null, W('gameat', c.host || c.machine.slice(0, 4))),
+      el('small', null, day(c.at) + ' · ' + W('nscores', n(Object.values(c.players[c.me.id] || {}).reduce((a, p) => a + p.of.plays.length, 0))))),
+    el('button.chip', { onclick: e => {
+      if (!sure) return void e.target.closest('.row').replaceWith(row(c, true));
+      Phone.drop(c.machine);
+      delete COPY[c.machine];
+      if (G.view === c) { G.pin = false; store('pin', null); see(null); G.up || offline(); }
+      open_();
+    } }, W(sure ? 'sure' : 'forget')));
+  show(G.up ? el('button.row' + (G.view ? '' : '.me'), { onclick: () => pin(null) }, el('div.what', null, el('b', null, W('gamehere')), el('small', null, phone.host))) : null,
+    copies().map(c => row(c)), el('div.note.lines', { style: 'padding-top:18px' }, W('keptnote')));
+  return async () => 0;
+}
+
 /* ---- the connection ---- */
 
 function link() {
   const at = el('input', { placeholder: W('example'), value: phone.host || '', inputMode: 'decimal', 'aria-label': W('address') });
-  const say = el('div.nfc'), use = h => { phone.host = h; if (window.Phone) Phone.host(h); look(); };
+  const say = el('div.nfc'), to = h => { phone.host = h; if (window.Phone) Phone.host(h); look(); };
   const look = async () => {
     say.textContent = W('searching');
     say.className = 'nfc';
+    beat();
     try {
       await hello();
       say.textContent = W('connected') + (phone.host ? '\n' + phone.host : '');
@@ -555,9 +795,9 @@ function link() {
   };
   link.say = say;
   link.look = look;
-  show(say, el('div.acts', null, el('button.act', { onclick: () => { use(''); if (window.Phone) Phone.find(); } }, W('again'))),
-    head(W('address')), el('div.find', { style: 'margin-top:4px' }, at),
-    el('div.acts', null, el('button.act.main', { onclick: () => use(at.value.trim()) }, W('connect'))), el('div.note', null, W('auto')));
+  show(say, el('div.acts', null, el('button.act', { onclick: () => { if (window.Phone) { to(''); Phone.find(); } else look(); } }, W('again'))),
+    window.Phone ? [head(W('address')), el('div.find', { style: 'margin-top:4px' }, at),
+      el('div.acts', null, el('button.act.main', { onclick: () => to(at.value.trim()) }, W('connect'))), el('div.note', null, W('auto'))] : null);
   return look;
 }
 
@@ -567,8 +807,8 @@ const ICON = {
   card: 'M3 6h18v12H3zM3 10h18M6 15h5', live: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM12 6a6 6 0 0 1 6 6',
   songs: 'M4 6h11M4 11h11M4 16h7M18 5v11M18 16a2.5 2.5 0 1 1-5 1 2.5 2.5 0 0 1 5-1z', players: 'M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-4 3-6 6-6s6 2 6 6M16 4.5a3.5 3.5 0 0 1 0 6.500M18 14.500c2.500.7 4 2.500 4 5.500',
 };
-const PAGE = { card, live, songs: list, players: people, song, player: person, link, settings, results, result };
-const UNDER = { song: 'songs', player: 'players' }, MINE = { settings: 1, results: 1, result: 1 };
+const PAGE = { card, live, songs: list, players: people, song, player: person, link, settings, results, result, kept, play };
+const UNDER = { song: 'songs', player: 'players' }, MINE = { settings: 1, results: 1, result: 1, kept: 1, play: 1 };
 
 function tabs(now) {
   $('tabs').replaceChildren(...['card', 'live', 'songs', 'players'].map(k => {
@@ -584,14 +824,16 @@ function tabs(now) {
 function why() { return W(window.Phone && Phone.vpn() ? 'vpn' : 'lost'); }
 
 function open_() {
-  const [what, ...args] = (location.hash.slice(1) || 'card').split('/').map(decodeURIComponent);
-  const name = PAGE[what] ? what : 'card', own = MINE[name] && (name === 'settings' || (G.me && args[0] === G.me.id));
+  const [what, ...args] = here().split('/').map(decodeURIComponent);
+  const name = PAGE[what] ? what : 'card', own = MINE[name] && (/^(settings|kept|play)$/.test(name) || (G.me && args[0] === G.me.id));
   const top = MINE[name] ? own ? 'card' : 'players' : UNDER[name] || name;
   const mine_ = ++turn;
   clearTimeout(timer);
+  opened = Date.now();
   $('strip').replaceChildren();
   $('under').textContent = '';
   $('title').textContent = W('h_' + (MINE[name] ? name : top));
+  $('kept').hidden = /^(live|settings|link|play|kept)$/.test(name);
   tabs(top);
   $('page').scrollTop = 0;
   const look = PAGE[name](...args);
@@ -603,26 +845,13 @@ function open_() {
         next = await look();
       } catch (e) {
         if (mine_ !== turn) return;
+        beat();
+        if (!G.view && !/^(live|settings|link|play)$/.test(name) && offline()) return void open_();
         if (name !== 'card' && name !== 'link') show(el('div.empty', { id: 'lost' }, why()), el('div.acts', null, el('button.act', { onclick: () => go('link') }, W('link'))));
-        if (window.Phone) Phone.find();
-        if (name !== 'link') timer = setTimeout(back, 3000);
-        return;
+        return;                             // what is shown stays until the game answers again: beat()
       }
     }
     if (mine_ === turn && next) timer = setTimeout(again, next);
-  };
-  const back = async () => {                // what is shown stays until the game answers again
-    try {
-      if (!document.hidden) {
-        await hello();
-        if (mine_ === turn) open_();
-        return;
-      }
-    } catch (e) {
-      if (window.Phone) Phone.find();
-      if (mine_ === turn && $('lost')) $('lost').textContent = why();
-    }
-    if (mine_ === turn) timer = setTimeout(back, 3000);
   };
   again();
 }
@@ -631,12 +860,24 @@ function open_() {
 window.onPhone = s => {
   const was = phone.who, had = phone.host;
   Object.assign(phone, s);
-  if (phone.who !== was) { G.me = null; G.gem = undefined; G.modes = []; }
-  const at = location.hash.slice(1) || 'card';
-  if (s.host && s.host !== had) { G.songs = {}; G.modes = []; at === 'link' ? link.look() : open_(); }
+  if (phone.who !== was) { G.pin = false; G.game = null; see(null); }
+  const at = here();
+  if (s.host && s.host !== had) {
+    G.game = null;
+    if (!G.pin) { see(null); at === 'link' ? link.look() : open_(); }
+    beat();
+  }
   else if (at === 'card') phone.who !== was ? open_() : card.draw();
 };
 $('link').onclick = () => go('link');
+$('kept').onclick = () => go('kept');
 window.onhashchange = open_;
+document.addEventListener('visibilitychange', () => document.hidden || beat());
 linked(false);
+if (KEEPS) {                                // what was last looked at, until the game answers
+  const pin = copies().find(c => c.machine === recall('pin'));
+  G.pin = !!pin;
+  pin ? see(pin) : offline();
+}
 open_();
+beat();

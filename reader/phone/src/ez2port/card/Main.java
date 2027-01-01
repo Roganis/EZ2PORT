@@ -30,6 +30,7 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -48,6 +49,7 @@ public final class Main extends Activity {
     private static final String HOME = "https://ez2port.invalid";
     private static final int EXPORT = 1, IMPORT = 2;
     private WebView web;
+    private Kept scores;
     private volatile String place;
     private volatile boolean finding;
     private boolean read;
@@ -65,10 +67,12 @@ public final class Main extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         place = Cabinet.place(saved().getString("game", null));
+        scores = new Kept(new File(getNoBackupFilesDir(), "kept"));
         web = new WebView(this);
         web.setBackgroundColor(0xFF02060D);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         s.setTextZoom(100);
@@ -121,16 +125,15 @@ public final class Main extends Activity {
             String path = u.getPath(), q = u.getEncodedQuery(), game = place;
             if (!at(u) || path == null || !"GET".equals(r.getMethod())) return page(404, "text/plain", new byte[0]);
             if (Cabinet.passes(path)) {
-                if (path.equals("/api/set") && q != null) q = Cabinet.signed(Card.text(Store.id(Main.this)), q);
                 Cabinet.Answer a = game == null ? Cabinet.none() : Cabinet.get(game, u.getEncodedPath() + (q == null ? "" : "?" + q));
                 return page(a.status, a.type, a.body);
             }
-            if (!path.matches("/ui/[a-z0-9]+\\.(html|css|js|webp)")) return page(404, "text/plain", new byte[0]);
+            if (!path.matches("/ui/[a-z0-9]+\\.(html|css|js|webp|png)")) return page(404, "text/plain", new byte[0]);
             try {
                 InputStream i = getAssets().open(path.substring(1));
                 String type = path.endsWith("html") ? "text/html" : path.endsWith("css") ? "text/css"
-                        : path.endsWith("js") ? "text/javascript" : "image/webp";
-                return new WebResourceResponse(type, path.endsWith("webp") ? null : "utf-8", i);
+                        : path.endsWith("js") ? "text/javascript" : path.endsWith("png") ? "image/png" : "image/webp";
+                return new WebResourceResponse(type, type.startsWith("image") ? null : "utf-8", i);
             } catch (IOException e) {
                 return page(404, "text/plain", new byte[0]);
             }
@@ -174,9 +177,22 @@ public final class Main extends Activity {
             return n != null && n.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
         }
 
+        /* the scores kept for where there is no game (Kept) */
+        @JavascriptInterface
+        public String kept() { return scores.all(); }
+
+        @JavascriptInterface
+        public String copy(String game) { return scores.read(game); }
+
+        @JavascriptInterface
+        public boolean keep(String game, String text) { return scores.write(game, text); }
+
+        @JavascriptInterface
+        public void drop(String game) { scores.drop(game); }
+
         /** The game's address as typed; nothing = forget it. */
         @JavascriptInterface
-        public void host(String typed) { keep(Cabinet.place(typed)); }
+        public void host(String typed) { Main.this.keep(Cabinet.place(typed)); }
 
         @JavascriptInterface
         public void find() {
@@ -188,7 +204,7 @@ public final class Main extends Activity {
                 String at = Cabinet.find();
                 finding = false;
                 if (at != null && !at.equals(place)) {
-                    keep(at);
+                    Main.this.keep(at);
                     runOnUiThread(Main.this::tell);
                 }
             }).start();

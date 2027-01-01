@@ -574,7 +574,7 @@ int g_bga_out_fps = 15, g_bga_full;
 int menu_events(EzInputEvent *ev, int cap, int limit, int thresh)
 {
     static ez2_tt_accum acc[EZ_TT_COUNT];
-    int n = ezInputEvents(ev, cap);
+    int n = cards_starts(ev, ezInputEvents(ev, cap));
     int tt;
 
     for (tt = 0; tt < EZ_TT_COUNT; tt++) {

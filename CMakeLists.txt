@@ -97,6 +97,8 @@ add_library(ez2core STATIC
   ez2/skill.c
   ez2/rankgrade.c
   ez2/phoneapi.c
+  ez2/dhkey.c
+  ez2/qr.c
   ez2/lanecover.c
   ez2/session.c
   ez2/ranking.c
@@ -277,6 +279,12 @@ add_custom_target(ez2_text ALL
           ${CMAKE_CURRENT_BINARY_DIR}/text
   COMMENT "text/manifest.ini -> the output folder")
 
+# The phone app's pages, for the phones that have none (tools/ez2phones.c).
+add_custom_target(ez2_phone_pages ALL
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          ${CMAKE_CURRENT_SOURCE_DIR}/reader/phone/assets/ui ${CMAKE_CURRENT_BINARY_DIR}/phone
+  COMMENT "the phone pages -> the output folder")
+
 # THE SCREEN MANIFESTS (MODDING.md 2.4, ez2/screenspec.h): the flavour
 # screens as data, copied beside the executable as screens/.
 add_custom_target(ez2_screens ALL
@@ -404,6 +412,8 @@ function(ez2_dropin_target)
                ${CMAKE_CURRENT_SOURCE_DIR}/screens/tutorial.ini
           ${CMAKE_CURRENT_SOURCE_DIR}/screens/play.ini
                ${stage}/screens)
+  list(APPEND copies
+       COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/reader/phone/assets/ui ${stage}/phone)
   # the notices go wherever the programs do
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/cmake/dropin-README.txt.in
                  ${stage}/EZ2PORT-README.txt COPYONLY)
@@ -1366,6 +1376,11 @@ if(EZ2_EDITOR_PYTHON AND UNIX AND NOT CMAKE_CROSSCOMPILING AND TARGET ez2play)
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cardphone.py
                    $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_cardphone_scratch)
   set_tests_properties(card_phone PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
+  # signing in from a phone with no reader: START, or the code on the screen
+  add_test(NAME phone_in
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_phonein.py
+                   $<TARGET_FILE:ez2play> ${CMAKE_CURRENT_BINARY_DIR}/test_phonein_scratch)
+  set_tests_properties(phone_in PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL ON)
   # no lamp stays lit while the next screen loads
   add_test(NAME lamps_dark
            COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_lampsdark.py $<TARGET_FILE:ez2play>)

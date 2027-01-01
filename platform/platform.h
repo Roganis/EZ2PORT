@@ -1147,6 +1147,7 @@ int  ezPluginRead(char *line, int cap);
 int  ezPluginReadFrom(int *which, char *line, int cap);   /* ...and whose it is, 0.. */
 #define EZ_PLUGINS 4
 int  ezPluginRunning(void);
+int  ezPluginAlive(int which);                    /* that one has not ended */
 void ezPluginStop(void);                   /* closes its input, then waits */
 
 /* ---- what the port said, on disk ----------------------------------------- */

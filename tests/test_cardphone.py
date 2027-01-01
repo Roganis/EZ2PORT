@@ -12,9 +12,9 @@ Part of the EZ2DECOMP port. See ../LICENSE.
     others; what the reader and the phone say is one thing;
   * the song, lost or not, is among the player's results, with its gauge.
 
-It needs the game (EZ2_ROOT, EZ2_EXE) and port 5739, and skips without the game.
+It needs the game (EZ2_ROOT, EZ2_EXE) and skips without the game.
 """
-import hashlib, hmac, json, os, pty, re, shutil, subprocess, sys, threading, time, tty, urllib.error, urllib.parse, urllib.request
+import hashlib, hmac, json, os, pty, re, shutil, socket, subprocess, sys, threading, time, tty, urllib.error, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_course import check, FAILED
@@ -22,11 +22,14 @@ from test_course import check, FAILED
 UID = "04A1B2C3D4E5F6"
 LEAF = hashlib.sha256(UID.encode()).hexdigest()[:16]
 WHO = hashlib.sha256(("EZ2PORT phone/" + LEAF).encode()).hexdigest()
+with socket.socket() as s:
+    s.bind(("127.0.0.1", 0))
+    PORT = s.getsockname()[1]                   # somebody may be playing on this machine
 HAS = {"NoteSkin": 2, "Fader": 3}               # what the reader still has
 
 
 def get(path, q):
-    with urllib.request.urlopen("http://127.0.0.1:5739" + path + "?" + q, timeout=5) as r:
+    with urllib.request.urlopen("http://127.0.0.1:%d" % PORT + path + "?" + q, timeout=5) as r:
         return json.load(r)
 
 
@@ -56,22 +59,25 @@ class Reader:
 
 
 class Game:
-    def __init__(self, ez2play, game, exe, d, reader, script):
+    def __init__(self, ez2play, game, exe, d, reader, script, mode="StreetMix", more=()):
+        """`mode` "" = the mode select is shown, and the game runs at its own pace."""
         os.makedirs(os.path.join(d, "ez2port", "cards"), exist_ok=True)
         os.makedirs(os.path.join(d, "ez2port", "themes", "menus", "screens"), exist_ok=True)
         with open(os.path.join(d, "ez2port", "settings.ini"), "w") as f:
             f.write("[Port]\nCreditCoins = 0\nAttractSong = off\nThemes = menus\nPhones = on\nUpdateCheck = off\nCardReader = %s\n"
                     % (os.ttyname(reader.b) if reader else "off"))
         with open(os.path.join(d, "ez2port", "themes", "menus", "screens", "flow.ini"), "w") as f:
-            f.write("[skip.warning]\nscreen = warning\n[skip.mode]\nscreen = mode\nmode = StreetMix\n")
+            f.write("[skip.warning]\nscreen = warning\n" + (mode and "[skip.mode]\nscreen = mode\nmode = %s\n" % mode))
         with open(os.path.join(d, "run.osc"), "w") as f:
             f.write(script)
-        env = dict(os.environ, XDG_CONFIG_HOME=d, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", EZ2_TRACE_SCREENS="1", EZ2_ORACLE_UNPACED="1",
+        env = dict(os.environ, XDG_CONFIG_HOME=d, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", EZ2_TRACE_SCREENS="1", EZ2_PHONE_TEST_PORT=str(PORT),
                    EZ2_ORACLE_SCRIPT=os.path.join(d, "run.osc"))
+        if mode:
+            env["EZ2_ORACLE_UNPACED"] = "1"
         for k in ("EZ2_FAITHFUL", "EZ2_THEME", "EZ2_ORACLE_OUT"):
             env.pop(k, None)
         self.out = ""
-        self.p = subprocess.Popen(["stdbuf", "-oL", ez2play, "--root", game, "--exe", exe, "--select", "--no-bga", "--fast"], env=env,
+        self.p = subprocess.Popen(["stdbuf", "-oL", ez2play, "--root", game, "--exe", exe, "--select", "--no-bga", "--fast", *more], env=env,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         threading.Thread(target=self.listen, daemon=True).start()
 
@@ -110,7 +116,7 @@ def main():
         f.write("Name = ROGA\nNoteSkin = 1\nFader = 1\nReaderPlays = 4\n")
     g = Game(ez2play, game, exe, scratch, None, "")
     try:
-        check(g.wait(r"phones: .*5739") and g.wait("screen: title"), "the title, with the phones on", g.out[-900:])
+        check(g.wait(r"phones: .*%d" % PORT) and g.wait("screen: title"), "the title, with the phones on", g.out[-900:])
         check(change(NoteSkin=7, NoteSpeed=444) == {"ok": 1} and g.wait("2 settings from a phone", 10), "set with nobody signed in", g.out[-900:])
         time.sleep(0.5)
         k = kept()

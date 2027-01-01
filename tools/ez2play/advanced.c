@@ -407,6 +407,14 @@ static void window(EzTexture *t, const float at[4], int src, int dst, unsigned a
         }
 }
 
+/* The game's window, `at` x, y, width and height, as far open as `open`. */
+static unsigned ink(unsigned rgb, float a);
+void advanced_window(EzTexture *mask, EzTexture *art, const float at[4], float open)
+{
+    window(mask, at, 9, 6, ink(0, open) | rankbar_lit(0xffffff, open));
+    window(art, at, 2, 2, rankbar_lit(0xffffff, open));
+}
+
 static unsigned ink(unsigned rgb, float a) { return (unsigned)(a * 255.0f) << 24 | rgb; }
 
 static void line(float x, float y, float w, float part, unsigned c, float open)
@@ -422,8 +430,7 @@ static void rank_draw(int p, float x, float open)
     const ez2_skill_rank *r = cards_rank_of(p, &play);
     int k;
 
-    window(A.mask, at, 9, 6, ink(0, open) | rankbar_lit(0xffffff, open));
-    window(A.art, at, 2, 2, rankbar_lit(0xffffff, open));
+    advanced_window(A.mask, A.art, at, open);
     ezBindTexture(0, 0);
     ezSetBlend(5, 6);
     ezDrawRect(l, row(4) - (A.duo ? 15.0f : 23.0f), l + w, row(4) - (A.duo ? 14.0f : 22.0f), ink(0x2a7f93, open));
@@ -442,8 +449,7 @@ static void gauge_draw(int p, float open)
     int i;
 
     graph_at(p, 0, at);
-    window(A.mask, at, 9, 6, ink(0, open) | rankbar_lit(0xffffff, open));
-    window(A.art, at, 2, 2, rankbar_lit(0xffffff, open));
+    advanced_window(A.mask, A.art, at, open);
     l = at[0] + PAD;
     w = at[2] - 2.0f * PAD - 3.0f;
     top = at[1] + 26.0f;
@@ -474,8 +480,7 @@ static void timing_draw(int p, float open)
     int per, n, i, j, b, most = 1;
 
     graph_at(p, 1, at);
-    window(A.mask, at, 9, 6, ink(0, open) | rankbar_lit(0xffffff, open));
-    window(A.art, at, 2, 2, rankbar_lit(0xffffff, open));
+    advanced_window(A.mask, A.art, at, open);
     if (!hits(p))
         return;
     l = at[0] + PAD;

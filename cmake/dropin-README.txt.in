@@ -80,9 +80,11 @@ ON A CABINET
   ez2reader    the NFC card reader's connection. The game runs it itself when
                settings.ini says CardReader = auto
   ez2phones    shows the phones on your network the scores and the song being
-               played, in the EZ2PORT Card app. The game runs it itself when
-               settings.ini says Phones = on. Windows asks once whether it may
-               use the network: allow it on private networks
+               played, and signs players in from them, in the EZ2PORT Card
+               app or, for a phone without it, in the pages of the phone
+               folder. The game runs it itself when settings.ini says
+               Phones = on. Windows asks once whether it may use the network:
+               allow it on private networks
 
 Run either in a terminal with no arguments for its help. A cabinet on the
 EZ2USB Arduino bridge needs neither for its lamps. On Windows the sound can

@@ -28,6 +28,11 @@
  * nobody registers twice. What the readers had by themselves is asked for when
  * one says `hello`.
  *
+ * A PHONE WITHOUT A READER (the owner, 2027-01-01; ez2/phoneapi.h). The app asks for a side
+ * and the player presses START there. A phone that has no app scans a code, for which START
+ * is held on the mode select. Either way they are signed in by their file's name alone: the
+ * card's number is not said, and `uid` is then empty.
+ *
  * With no card nothing here does anything: the credit starts from the game's
  * defaults, as the cabinet's does. Never in faithful mode. */
 #include "ez2play.h"
@@ -36,17 +41,25 @@
 #include "../../ez2/cfgdir.h"
 #include "../../ez2/json.h"
 #include "../../ez2/keymap.h"
+#include "../../ez2/qr.h"
 #include "../../ez2/savefile.h"
 #include "../../ez2/skill.h"
 #include "../../ez2/songsearch.h"
 #include "../../ez2/totp.h"
+#include "../../ez2/update.h"
 #include "../../ez2/vfs.h"
+#include "../../platform/common/ezinput.h"
 
 #include <sys/stat.h>
 #include <time.h>
 
 #define TOAST_FRAMES 200
 #define TITLE_WAIT_MS 60000.0
+#define ASK_FOR_MS  60000.0             /* a phone wants to sign in: for START */
+#define DOOR_FOR_MS 120000.0            /* and a code, once it was up */
+#define HOLD_MS     1000.0              /* START, for that code */
+#define WEB_CARD    "E4"                /* what its number begins with */
+#define WEB_CARDS   2                   /* of those a player has */
 
 typedef struct Side {
     int           in;                   /* somebody is signed in */
@@ -54,6 +67,7 @@ typedef struct Side {
                                          * course select's half first) */
     double        since;
     char          uid[64], path[2048];
+    char          id[EZ2_CARD_ID + 1];  /* what names their files; of a phone that is all there is, and `uid` "" */
     ez2_card      card;
     ez2_card_opts opts;                 /* as the reader has them */
     int           again;                /* changed since this stage's select: for the next, and the
@@ -90,6 +104,20 @@ typedef struct Side {
     char          new_secret[EZ2_TOTP_SECRET + 1];      /* a phone code being set up, "" = none */
     char          new_code[7];          /* typed for it, by a clock that seems to be wrong, */
     int           new_skew;             /* by so much: the next one must say the same */
+    /* not the one who is in, but the side's own: */
+    struct {                            /* somebody who would be, and START says yes */
+        char   id[EZ2_CARD_ID + 1], name[EZ2_RANK_NAME + 1];
+        int    fresh;                   /* a new player */
+        double until;
+    } ask;
+    struct {                            /* the code for a phone without a card */
+        char   uid[EZ2_CARD_UID + 1], id[EZ2_CARD_ID + 1];
+        int    shown;
+        double until;
+        EzTexture *qr;
+    } door;
+    int           start, ate;           /* START is down; and it was not for the screen */
+    double        start_at;             /* since when, where holding it does something; 0 = it does not */
 } Side;
 
 #define WAITING 16
@@ -98,6 +126,7 @@ typedef struct Side {
 static struct {
     int         on;                     /* a reader, or the key that stands for one */
     int         fake;
+    int         readers;                /* settings.ini has them on */
     int         credit;                 /* past the title */
     const char *root;
     const char *exe;                    /* the rank's: the mode being chosen in, */
@@ -145,6 +174,10 @@ static struct {
     int         toast_w, toast_left;
     EzSound    *snd;
     int         snd_tried;
+    EzTexture  *mask, *art;             /* the door's window, */
+    EzTexture  *word[3];                /* its words, */
+    EzTexture  *hint;                   /* and how it is opened */
+    int         word_w[3], hint_w, hint_tried;
 } C;
 
 /* The card a player plays on, 0 for none. */
@@ -163,6 +196,14 @@ static Side *player(int p)
 #define TOAST_MAX 300
 #define TOAST_UP  4                     /* its picture's size against them */
 
+/* The font for a text: the plain one has no Japanese, Korean or Chinese. */
+static int font_of(const char *text, char *font, size_t n)
+{
+    for (; *text && (unsigned char)*text < 0xe0; text++)
+        ;
+    return *text ? ez2_ttf_find_cjk(font, n, 1) : ez2_ttf_find(font, n);
+}
+
 static void toast(const char *text)
 {
     static unsigned char rgb[TOAST_MAX * TOAST_UP * TOAST_H * TOAST_UP * 3];
@@ -175,7 +216,7 @@ static void toast(const char *text)
         ezTextureFree(C.toast);
     C.toast = 0;
     memset(rgb, 0, sizeof rgb);
-    if (!ez2_ttf_find(font, sizeof font) ||
+    if (!font_of(text, font, sizeof font) ||
         !ez2_ttf_render_box(font, text, rgb, w, h, 0, 18 * TOAST_UP, 10.0f * TOAST_UP, 2, w))
         return;
     for (i = 0; i < w * h; i++) {
@@ -404,6 +445,16 @@ static Side *cover_side(int p)
     return s ? s : &C.side[g_p2_join || C.duo ? p : g_seat ? 1 : 0];
 }
 
+/* The code for a phone is for who stood there when it came up, and for nobody after. */
+static void door_gone(Side *s)
+{
+    s->door.shown = 0;
+    if (!s->door.id[0])
+        return;
+    s->door.id[0] = 0;
+    phones_door("", (int)(s - C.side) + 1, "");
+}
+
 static void sign_out(Side *s, int tell)
 {
     char line[EZ2_CARD_LINE + 1];
@@ -419,6 +470,8 @@ static void sign_out(Side *s, int tell)
     rivals_free(s);
     s->rank.n = s->look = s->brought = 0;
     s->in = 0;
+    door_gone(s);
+    phones_seat(s->id, (int)(s - C.side) + 1, "out");
     ezLogf("card: signed out (side %d)\n", (int)(s - C.side) + 1);
 }
 
@@ -504,11 +557,7 @@ static void rivals_open(Side *s)
 
 static void id_of(const Side *s, char id[EZ2_CARD_ID + 1])
 {
-    char leaf[64];
-
-    id[0] = 0;
-    if (ez2_card_leaf(s->uid, leaf, sizeof leaf))
-        snprintf(id, EZ2_CARD_ID + 1, "%.*s", EZ2_CARD_ID, leaf);
+    memcpy(id, s->id, EZ2_CARD_ID + 1);
 }
 
 /* `s` has a new score: for the other side, whose rival it may be. */
@@ -1369,19 +1418,13 @@ static void totp_to(int from, const char *key, const char *value)
         ezPluginSendTo(from, line);
 }
 
-/* Somebody typed a code on reader `from`: whose is it? */
-static void code_take(int from, const char *code, int singing)
+/* Whose is `code`? -1 = nobody's, -2 = two have the same one. */
+static int code_find(const char *code)
 {
     const long long step = code_step();
-    char leaf[64], path[2048], line[EZ2_CARD_LONG + 1];
     int i, at = 0, who = -1, hits = 0;
-    ez2_card c;
 
     codes_open();
-    if (ezTimeMsF() < C.codes.until[from]) {
-        totp_to(from, "text", "WAIT A MINUTE");
-        return;
-    }
     for (i = 0; i < C.codes.n; i++) {
         int k;
 
@@ -1392,23 +1435,48 @@ static void code_take(int from, const char *code, int singing)
             at = k;
         }
     }
-    if (hits > 1) {                     /* two players with one code: the next will be another */
+    if (hits == 1)
+        C.codes.of[who].skew = at;      /* into the file at the sign-in */
+    return hits > 1 ? -2 : who;
+}
+
+/* A wrong one: too many, and it has to wait. */
+static int code_bad(int from)
+{
+    if (++C.codes.bad[from] < CODE_TRIES)
+        return 0;
+    C.codes.bad[from] = 0;
+    C.codes.until[from] = ezTimeMsF() + CODE_WAIT_MS;
+    ezLogf("card: %d wrong phone codes, the next has to wait\n", CODE_TRIES);
+    return 1;
+}
+
+/* Somebody typed a code on reader `from`: whose is it? */
+static void code_take(int from, const char *code, int singing)
+{
+    const long long step = code_step();
+    char leaf[64], path[2048], line[EZ2_CARD_LONG + 1];
+    int i, at = 0, who;
+    ez2_card c;
+
+    if (ezTimeMsF() < C.codes.until[from]) {
+        totp_to(from, "text", "WAIT A MINUTE");
+        return;
+    }
+    who = code_find(code);
+    if (who == -2) {                     /* two players with one code: the next will be another */
         totp_to(from, "text", "TYPE THE NEXT CODE");
         return;
     }
-    if (hits && card_file(C.codes.of[who].uid, leaf, path, sizeof path) && ez2_card_load(path, &c) &&
+    if (who >= 0 && card_file(C.codes.of[who].uid, leaf, path, sizeof path) && ez2_card_load(path, &c) &&
         strcmp(c.code_secret, C.codes.of[who].secret) == 0 &&
         ez2_card_msg_player(line, sizeof line, C.codes.of[who].uid, 0, &c)) {
         C.codes.bad[from] = 0;
-        C.codes.of[who].skew = at;      /* into the file at the sign-in */
         ezPluginSendTo(from, line);
         totp_to(from, "enter", C.codes.of[who].uid);
         return;
     }
-    if (++C.codes.bad[from] >= CODE_TRIES) {
-        C.codes.bad[from] = 0;
-        C.codes.until[from] = ezTimeMsF() + CODE_WAIT_MS;
-        ezLogf("card: %d wrong phone codes, the reader has to wait\n", CODE_TRIES);
+    if (code_bad(from)) {
         totp_to(from, "text", "WAIT A MINUTE");
         return;
     }
@@ -1558,13 +1626,13 @@ static void player_learn(const ez2_card_event *e)
     ez2_card c;
     int k, known;
 
+    if (!card_file(e->uid, leaf, path, sizeof path) || !path[0])
+        return;
     for (k = 0; k < EZ2_PLAYERS; k++)
-        if (C.side[k].in && strcmp(C.side[k].uid, e->uid) == 0)
+        if (C.side[k].in && strncmp(C.side[k].id, leaf, EZ2_CARD_ID) == 0)
             return;                     /* playing: the sign-in said it */
     if (added_to(e->uid, of, &c))
         return;                         /* a profile from before it was added */
-    if (!card_file(e->uid, leaf, path, sizeof path) || !path[0])
-        return;
     known = ez2_card_load(path, &c);
     if (!ez2_card_learn(&c, e, known))
         return;
@@ -1650,20 +1718,40 @@ static void phone_take(const char *line)
     ez2_json_free(j);
 }
 
-static void sign_in(Side *s, const ez2_card_event *e)
+/* `id`: from a phone, which tells no more than the files' name, and perhaps the name of a
+ * new player (e->name); else 0. */
+static void sign_in(Side *s, const ez2_card_event *e, const char *id)
 {
     Side *other = &C.side[s == C.side];
     char leaf[64], text[64], path[2048], line[EZ2_CARD_LONG + 1];
     int known, stale, phone, i;
 
-    if (s->in && strcmp(s->uid, e->uid) == 0)
+    if (id) {
+        char sub[80];
+
+        snprintf(leaf, sizeof leaf, "%s.ini", id);
+        snprintf(sub, sizeof sub, "cards/%s", leaf);
+        if (!ez2_cfgfile(sub, path, sizeof path))
+            path[0] = 0;
+    } else if (!card_file(e->uid, leaf, path, sizeof path)) {
         return;
-    if (!card_file(e->uid, leaf, path, sizeof path))
-        return;
-    if (other->in && strcmp(other->uid, e->uid) == 0)
+    }
+    if (s->in && strncmp(s->id, leaf, EZ2_CARD_ID) == 0) {
+        if (s->uid[0] || id)
+            return;
+        sign_out(s, 0);                 /* in from their phone, and now the reader has them too */
+    }
+    if (other->in && strncmp(other->id, leaf, EZ2_CARD_ID) == 0)
         sign_out(other, 1);             /* the player changed sides */
+    door_gone(s);
+    if (id)
+        sign_out(s, 1);
+    else if (s->in)
+        phones_seat(s->id, (int)(s - C.side) + 1, "out");
+    s->ask.id[0] = 0;
     snprintf(s->path, sizeof s->path, "%s", path);
     snprintf(s->uid, sizeof s->uid, "%s", e->uid);
+    snprintf(s->id, sizeof s->id, "%.*s", EZ2_CARD_ID, leaf);
     known = ez2_card_load(s->path, &s->card);
     s->new_secret[0] = 0;
     for (i = 0; i < C.codes.n; i++)
@@ -1675,7 +1763,15 @@ static void sign_in(Side *s, const ez2_card_event *e)
     phone = known && s->card.from_phone;
     s->card.from_phone = 0;
     s->again = s->sets = s->set_opts.have = s->set_skins.have = 0;
-    if (phone) {                        /* newer than what the reader has, whatever it says */
+    if (id) {                           /* the file is all there is; and a reader's is then older */
+        if (!known)
+            ez2_card_name(e->name, s->card.name);
+        memcpy(s->opts.v, s->card.reader.opts, sizeof s->opts.v);
+        s->opts.have = 1;
+        ez2_card_give(&s->card, &s->opts);
+        s->card.from_phone = 1;
+        player_keep(s);
+    } else if (phone) {                 /* newer than what the reader has, whatever it says */
         s->opts = e->opts;
         ez2_card_give(&s->card, &s->opts);
         s->opts.have = 1;
@@ -1722,6 +1818,424 @@ static void sign_in(Side *s, const ez2_card_event *e)
     rivals_say(s, -1);
     toast(text);
     chime();
+    phones_seat(s->id, (int)(s - C.side) + 1, "in");
+}
+
+/* ---- a phone that signs in ---------------------------------------------------------- */
+
+static int seated(int k) { return g_p2_join || k == (g_seat ? 1 : 0); }
+
+static int is_id(const char *id) { return strlen(id) == EZ2_CARD_ID && strspn(id, "0123456789abcdef") == EZ2_CARD_ID; }
+
+static int has_file(const char *id)
+{
+    char sub[80], path[2048];
+    ez2_card c;
+
+    snprintf(sub, sizeof sub, "cards/%s.ini", id);
+    return ez2_cfgfile(sub, path, sizeof path) && ez2_card_load(path, &c);
+}
+
+/* The one a player scanned is a card of theirs from now on. With no room left the oldest of
+ * its kind goes: a phone forgets its own. */
+static int door_link(Side *s, const char *uid)
+{
+    int i, n, web = 0, old = -1;
+
+    for (n = 0; n < EZ2_CARD_ALSO && s->card.also[n][0]; n++)
+        if (strncmp(s->card.also[n], WEB_CARD, 2) == 0 && web++ == 0)
+            old = n;
+    if (strcmp(s->uid, uid) == 0 || ez2_card_also(&s->card, uid) >= 0)
+        return 1;
+    if (old >= 0 && (web >= WEB_CARDS || n == EZ2_CARD_ALSO)) {
+        for (i = old; i < n - 1; i++)
+            memcpy(s->card.also[i], s->card.also[i + 1], sizeof s->card.also[i]);
+        s->card.also[--n][0] = 0;
+    }
+    if (n == EZ2_CARD_ALSO)
+        return 0;
+    snprintf(s->card.also[n], sizeof s->card.also[n], "%s", uid);
+    save_card(s);
+    link_say(s, 0);
+    ezLogf("card: a player's phone was added (cards/%s)\n", s->id);
+    return 1;
+}
+
+static void door_shut(Side *s)
+{
+    s->door.shown = 0;
+}
+
+/* Whoever has the door's number: they saw it here, so START is not asked for. */
+static void door_play(int from, Side *s, const char *id, const char *name, const char *code)
+{
+    const int side = (int)(s - C.side) + 1;
+    ez2_card_event e;
+    char uid[EZ2_CARD_UID + 1];
+
+    if (strcmp(s->door.id, id) != 0 || ezTimeMsF() > s->door.until) {
+        phones_seat(id, side, has_file(id) ? "no" : "late");
+        return;
+    }
+    memcpy(uid, s->door.uid, sizeof uid);
+    memset(&e, 0, sizeof e);
+    if (!s->in && code[0]) {
+        int who = ezTimeMsF() < C.codes.until[from] ? -1 : code_find(code);
+        char leaf[64];
+
+        if (who < 0 || !ez2_card_leaf(C.codes.of[who].uid, leaf, sizeof leaf)) {
+            if (who == -1)
+                code_bad(from);
+            phones_seat(id, side, "wrong");
+            return;
+        }
+        C.codes.bad[from] = 0;
+        leaf[EZ2_CARD_ID] = 0;
+        sign_in(s, &e, leaf);
+    } else if (!s->in) {
+        if (!name[0]) {
+            phones_seat(id, side, "no");
+            return;
+        }
+        snprintf(e.uid, sizeof e.uid, "%s", uid);
+        snprintf(e.name, sizeof e.name, "%s", name);
+        sign_in(s, &e, id);
+    }
+    if (!door_link(s, uid)) {
+        phones_seat(id, side, "full");
+        return;
+    }
+    phones_seat(id, side, "in");
+    door_gone(s);
+}
+
+/* `{"ev":"play","id":FILE,"side":1,"new":0,"door":0,"name":"","code":""}` */
+static void phone_play(int from, const char *line)
+{
+    const char *err = 0, *id, *name;
+    ez2_json *j = ez2_json_parse(line, strlen(line), &err);
+    const int side = j ? (int)ez2_json_num(j, "side", 0) : 0;
+    Side *s = side == 1 || side == 2 ? &C.side[side - 1] : 0;
+
+    id = j ? ez2_json_str(j, "id", "") : "";
+    name = j ? ez2_json_str(j, "name", "") : "";
+    if (!s || !is_id(id) || !C.on) {
+        ez2_json_free(j);
+        return;
+    }
+    if (s->in && strcmp(s->id, id) == 0) {
+        phones_seat(id, side, "in");
+    } else if (ez2_json_num(j, "door", 0) != 0) {
+        if (ez2_json_num(j, "new", 0) == 0 && !s->in && strcmp(s->door.id, id) != 0) {
+            ez2_card_event e;           /* a player's own already, with a code that is still up */
+
+            memset(&e, 0, sizeof e);
+            sign_in(s, &e, id);
+        } else {
+            door_play(from, s, id, name, ez2_json_str(j, "code", ""));
+        }
+    } else if (s->in && C.credit) {
+        phones_seat(id, side, "taken");
+    } else if (ez2_json_num(j, "new", 0) != 0 ? !name[0] : !has_file(id)) {
+        phones_seat(id, side, "no");
+    } else {
+        Side *o = &C.side[2 - side];
+
+        if (strcmp(o->ask.id, id) == 0)
+            o->ask.id[0] = 0;
+        if (s->ask.id[0] && strcmp(s->ask.id, id) != 0)
+            phones_seat(s->ask.id, side, "late");
+        snprintf(s->ask.id, sizeof s->ask.id, "%s", id);
+        s->ask.fresh = ez2_json_num(j, "new", 0) != 0 && !has_file(id);
+        ez2_card_name(name, s->ask.name);
+        if (!s->ask.fresh) {
+            char sub[80], path[2048];
+            ez2_card c;
+
+            snprintf(sub, sizeof sub, "cards/%s.ini", id);
+            if (ez2_cfgfile(sub, path, sizeof path) && ez2_card_load(path, &c))
+                snprintf(s->ask.name, sizeof s->ask.name, "%s", c.name);
+        }
+        s->ask.until = ezTimeMsF() + ASK_FOR_MS;
+        phones_seat(id, side, "waits");
+        C.toast_left = 0;               /* said at once: ask_look */
+    }
+    ez2_json_free(j);
+}
+
+static const char *word_of(const char *key, const char *en)
+{
+    const char *w = ez2_textspec_string(key);
+
+    return w && w[0] ? w : en;
+}
+
+/* What START is wanted for stays up until it comes, or a minute. */
+static void ask_look(void)
+{
+    char text[160];
+    int k;
+
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        Side *s = &C.side[k];
+
+        if (s->ask.id[0] && ezTimeMsF() > s->ask.until) {
+            phones_seat(s->ask.id, k + 1, "late");
+            s->ask.id[0] = 0;
+            C.toast_left = C.toast_left > 20 ? 20 : C.toast_left;
+        }
+        if (s->door.id[0] && ezTimeMsF() > s->door.until) {
+            door_gone(s);
+        }
+    }
+    for (k = 0; k < EZ2_PLAYERS && !C.side[k].ask.id[0]; k++)
+        ;
+    if (k == EZ2_PLAYERS || C.toast_left > 20)
+        return;
+    snprintf(text, sizeof text, "%dP %s: %s", k + 1, C.side[k].ask.name, word_of("phone.start", "PRESS START"));
+    toast(text);
+    if (C.side[!k].ask.id[0])           /* the other one's turn comes sooner */
+        C.toast_left = TOAST_FRAMES / 2;
+}
+
+int cards_asked(void)
+{
+    return C.on && (C.side[0].ask.id[0] || C.side[1].ask.id[0]);
+}
+
+/* The code: a card's number made here and now, in the address a phone is sent to. Behind
+ * the `#`, it is not sent when the page is asked for. */
+static void door_open(Side *s)
+{
+    Side *o = &C.side[s == C.side];
+    char chance[EZ2_TOTP_SECRET + 1], sum[65], leaf[64], text[16];
+    int i;
+
+    if (!ez2_totp_secret(chance))
+        return;
+    ez2_sha256_hex(chance, strlen(chance), sum);
+    for (i = 0; i < 14; i++)
+        text[i] = (char)toupper((unsigned char)sum[i]);
+    text[14] = 0;
+    snprintf(s->door.uid, sizeof s->door.uid, WEB_CARD "%s", text);
+    if (!ez2_card_leaf(s->door.uid, leaf, sizeof leaf))
+        return;
+    snprintf(s->door.id, sizeof s->door.id, "%.*s", EZ2_CARD_ID, leaf);
+    s->door.until = ezTimeMsF() + DOOR_FOR_MS;
+    if (s->door.qr)
+        ezTextureFree(s->door.qr);
+    s->door.qr = 0;
+    s->door.shown = 1;
+    door_shut(o);
+    if (C.word[1])
+        ezTextureFree(C.word[1]);
+    C.word[1] = 0;
+    phones_door(s->door.id, (int)(s - C.side) + 1, s->in ? s->card.name[0] ? s->card.name : "-" : "");
+    ezLogf("card: a code for a phone, side %d\n", (int)(s - C.side) + 1);
+}
+
+/* Design pixels: a white edge in a black outline, as the plates have. */
+static EzTexture *door_word(const char *text, float cap, int *width)
+{
+    enum { W = 260 * 3, H = 24 * 3 };
+    static unsigned char rgb[W * H * 3], rgba[W * H * 4];
+    char font[1024];
+    int i, x, y, dx, dy;
+
+    *width = 0;
+    memset(rgb, 0, sizeof rgb);
+    if (!font_of(text, font, sizeof font) ||
+        !ez2_ttf_render_box(font, text, rgb, W, H, 9, 17 * 3, cap * 3.0f, 2, 224 * 3))
+        return 0;
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++) {
+            int edge = 0;
+
+            i = y * W + x;
+            for (dy = -4; dy <= 4; dy++)
+                for (dx = -4; dx <= 4; dx++)
+                    if (dx * dx + dy * dy <= 18 && x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < H &&
+                        rgb[(i + dy * W + dx) * 3] > edge)
+                        edge = rgb[(i + dy * W + dx) * 3];
+            rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = rgb[i * 3];
+            rgba[i * 4 + 3] = (unsigned char)edge;
+            if (rgb[i * 3] && x / 3 + 4 > *width)
+                *width = x / 3 + 4;
+        }
+    return ezTextureFromPixels(rgba, W, H);
+}
+
+/* `{"ev":"at","place":"192.168.1.20:5739"}`: what the code has to say, too. */
+static void door_at(const char *line)
+{
+    enum { UP = 8, W = (EZ2_QR_SIDE + 8) * UP };
+    static unsigned char rgba[W * W * 4];
+    uint64_t row[EZ2_QR_SIDE];
+    const char *err = 0, *place;
+    ez2_json *j = ez2_json_parse(line, strlen(line), &err);
+    Side *s = C.side[0].door.shown ? &C.side[0] : C.side[1].door.shown ? &C.side[1] : 0;
+    char text[128];
+    int x, y;
+
+    place = j ? ez2_json_str(j, "place", "") : "";
+    if (s && !s->door.qr) {
+        snprintf(text, sizeof text, "http://%s/#k=%s", place, s->door.uid);
+        if (place[0] && ez2_qr_make(text, row)) {
+            for (y = 0; y < W; y++)
+                for (x = 0; x < W; x++) {
+                    const int a = x / UP - 4, b = y / UP - 4;
+                    const int black = a >= 0 && b >= 0 && a < EZ2_QR_SIDE && b < EZ2_QR_SIDE && (row[b] >> a & 1);
+
+                    memset(rgba + (y * W + x) * 4, black ? 0 : 255, 3);
+                    rgba[(y * W + x) * 4 + 3] = 255;
+                }
+            s->door.qr = ezTextureFromPixels(rgba, W, W);
+        }
+        if (C.word[1])
+            ezTextureFree(C.word[1]);
+        C.word[1] = door_word(place[0] ? place : word_of("phone.none", "NO NETWORK"), 9.0f, &C.word_w[1]);
+        if (getenv("EZ2_TRACE_SCREENS"))
+            printf("phone: the code says %s\n", text);
+    }
+    ez2_json_free(j);
+}
+
+/* START, once a frame of a menu. Where a phone waits for it, or the code is up, it is not
+ * the screen's - but the title's, where it starts the credit as well, and a join. */
+int cards_starts(EzInputEvent *ev, int n)
+{
+    const int mode = g_screen && strcmp(g_screen, "mode") == 0, title = g_screen && strcmp(g_screen, "title") == 0;
+    const double now = ezTimeMsF();
+    int i, k, out = 0;
+
+    if (!C.on || C.setup)
+        return n;
+    for (k = 0; k < EZ2_PLAYERS; k++) {
+        Side *s = &C.side[k];
+        const int down = ez2_input_down_raw(k ? EZ_IN_P2_START : EZ_IN_START);
+        int edge = down && !s->start;
+
+        for (i = 0; i < n; i++)
+            if ((ev[i].channel == EZ_IN_START || ev[i].channel == EZ_IN_P2_START) && ev[i].down &&
+                (ev[i].channel == EZ_IN_P2_START) == (k ^ ez2_input_seat()))
+                edge |= !s->start;      /* down and up again since the last frame */
+        s->start = down;
+        if (!mode)
+            door_shut(s);
+        if (edge && s->ask.id[0]) {
+            ez2_card_event e;
+            char id[EZ2_CARD_ID + 1];
+
+            memset(&e, 0, sizeof e);
+            snprintf(e.name, sizeof e.name, "%s", s->ask.name);
+            memcpy(id, s->ask.id, sizeof id);
+            s->ate = !title && !(mode && !seated(k));
+            s->start_at = 0.0;
+            s->ask.id[0] = 0;
+            sign_in(s, &e, id);
+        } else if (edge && s->door.shown) {
+            door_shut(s);
+            s->ate = 1;
+            s->start_at = 0.0;
+        } else if (edge) {
+            s->start_at = mode && phones_on() ? now : 0.0;
+        }
+        if (down && mode && s->start_at > 0.0 && now - s->start_at >= HOLD_MS && seated(k)) {
+            s->start_at = 0.0;
+            door_open(s);
+        }
+    }
+    for (i = 0; i < n; i++) {
+        const int start = ev[i].channel == EZ_IN_START || ev[i].channel == EZ_IN_P2_START;
+
+        if (!start || !C.side[(ev[i].channel == EZ_IN_P2_START) ^ ez2_input_seat()].ate)
+            ev[out++] = ev[i];
+    }
+    for (k = 0; k < EZ2_PLAYERS; k++)
+        if (!C.side[k].start)
+            C.side[k].ate = 0;
+    return out;
+}
+
+#define DOOR_W 228.0f
+#define DOOR_H 276.0f
+#define DOOR_Y 96.0f
+
+static void word_draw(EzTexture *t, float x, float y, unsigned argb)
+{
+    if (!t)
+        return;
+    ezBindTexture(0, t);
+    ezDrawTex(t, x, y, 260.0f, 24.0f, argb);
+}
+
+/* On the mode select: the code in one of the game's windows, or how to have it. */
+static void door_draw(void)
+{
+    Side *s = C.side[0].door.shown ? &C.side[0] : C.side[1].door.shown ? &C.side[1] : 0;
+    int src, dst, k;
+    float at[4];
+
+    if (!C.on || !phones_on() || !g_screen || strcmp(g_screen, "mode") != 0)
+        return;
+    ezGetBlend(&src, &dst);
+    ezSetCombiner(0);
+    if (!s) {
+        if (!C.hint_tried) {
+            C.hint_tried = 1;
+            C.hint = door_word(word_of("phone.hold", "HOLD START: YOUR PHONE"), 7.0f, &C.hint_w);
+        }
+        ezSetBlend(5, 6);
+        for (k = 0; k < EZ2_PLAYERS; k++)
+            if (seated(k) && !C.side[k].in && !C.side[k].ask.id[0])
+                word_draw(C.hint, k ? 626.0f - (float)C.hint_w : 14.0f, 424.0f, 0xffffffff);
+        ezBindTexture(0, 0);
+        ezSetBlend(src, dst);
+        return;
+    }
+    if (!C.art) {
+        C.mask = ezTextureLoad("system\\Result\\TT_Result_Main_p_m.bmp");
+        C.art  = ezTextureLoad("system\\Result\\TT_Result_Main_p.bmp");
+    }
+    if (!C.word[0])
+        C.word[0] = door_word(word_of("phone.scan", "SCAN WITH YOUR PHONE"), 10.0f, &C.word_w[0]);
+    if (!C.word[2])
+        C.word[2] = door_word(word_of("phone.close", "START: CLOSE"), 7.0f, &C.word_w[2]);
+    at[0] = s == C.side ? 14.0f : 626.0f - DOOR_W;
+    at[1] = DOOR_Y;
+    at[2] = DOOR_W;
+    at[3] = DOOR_H;
+    advanced_window(C.mask, C.art, at, 1.0f);
+    ezSetBlend(5, 6);
+    if (s->door.qr) {
+        ezBindTexture(0, s->door.qr);
+        ezDrawTex(s->door.qr, at[0] + (DOOR_W - 180.0f) * 0.5f, DOOR_Y + 36.0f, 180.0f, 180.0f, 0xffffffff);
+    }
+    word_draw(C.word[0], at[0] + (DOOR_W - (float)C.word_w[0]) * 0.5f, DOOR_Y + 10.0f, 0xffffffff);
+    word_draw(C.word[1], at[0] + (DOOR_W - (float)C.word_w[1]) * 0.5f, s->door.qr ? DOOR_Y + 219.0f : DOOR_Y + 110.0f, 0xff3fceea);
+    word_draw(C.word[2], at[0] + (DOOR_W - (float)C.word_w[2]) * 0.5f, DOOR_Y + 241.0f, 0xffffffff);
+    ezBindTexture(0, 0);
+    ezSetBlend(src, dst);
+}
+
+static void over_draw(void)
+{
+    door_draw();
+    toast_draw();
+}
+
+/* What the phones' own program says. 1 = it was that. */
+static int phone_line(int from, const char *line)
+{
+    if (!phones_sets(from, line))
+        return 0;
+    if (strncmp(line, "{\"ev\":\"set\"", 11) == 0)
+        phone_take(line);
+    else if (strncmp(line, "{\"ev\":\"play\"", 12) == 0)
+        phone_play(from, line);
+    else
+        door_at(line);
+    return 1;
 }
 
 /* WHICH SIDE a program's lines are for: the one it says (`hello`), and before
@@ -1767,10 +2281,8 @@ static void take_line(int from, const char *line)
     ez2_card_event e;
     Side *s;
 
-    if (phones_sets(from, line)) {
-        phone_take(line);
+    if (phone_line(from, line))
         return;
-    }
     if (!ez2_card_event_parse(line, &e))
         return;
     if (e.what == EZ2_CARD_TAP) {       /* not yet anybody */
@@ -1801,7 +2313,7 @@ static void take_line(int from, const char *line)
     }
     s = side_of(from, &e);
     if (e.what == EZ2_CARD_SIGNIN) {
-        sign_in(s, &e);
+        sign_in(s, &e, 0);
     } else if (e.what == EZ2_CARD_COVER) {
         cover_take(s, &e);
     } else if (e.what == EZ2_CARD_RANK) {
@@ -1834,18 +2346,19 @@ static void take_line(int from, const char *line)
 
 static void setup_line(int from, const char *line);
 
-void cards_open(const char *root, int fake)
+void cards_open(const char *root, int fake, int readers)
 {
     memset(&C, 0, sizeof C);
     if (ez2_faithful())
         return;
     C.fake = fake;
+    C.readers = readers;
     C.root = root;
     C.on = 1;
     cover_off(&C.side[0]);
     cover_off(&C.side[1]);
     ezCardKeyArm(fake);
-    ezOverlayHook(toast_draw);
+    ezOverlayHook(over_draw);
 }
 
 void cards_close(void)
@@ -1858,7 +2371,18 @@ void cards_close(void)
         sign_out(&C.side[k], 1);
         if (C.side[k].seat)
             ezTextureFree(C.side[k].seat);
+        if (C.side[k].door.qr)
+            ezTextureFree(C.side[k].door.qr);
     }
+    for (k = 0; k < 3; k++)
+        if (C.word[k])
+            ezTextureFree(C.word[k]);
+    if (C.hint)
+        ezTextureFree(C.hint);
+    if (C.mask)
+        ezTextureFree(C.mask);
+    if (C.art)
+        ezTextureFree(C.art);
     ezOverlayHook(0);
     ezCardKeyArm(0);
     if (C.toast)
@@ -1885,7 +2409,7 @@ static void fake_tap(void)
     }
     memset(&e, 0, sizeof e);
     snprintf(e.uid, sizeof e.uid, s == C.side ? "TESTCARD" : "TESTCARD2");
-    sign_in(s, &e);
+    sign_in(s, &e, 0);
 }
 
 void cards_tick(void)
@@ -1896,15 +2420,12 @@ void cards_tick(void)
     if (!C.on) {
         /* read all the same, or a program that talks fills its pipe */
         while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
-            if (phones_sets(from, line))
-                phone_take(line);
+            (void)phone_line(from, line);
         return;
     }
     if (C.setup) {
         while (guard++ < 16 && ezPluginReadFrom(&from, line, sizeof line))
-            if (phones_sets(from, line))
-                phone_take(line);
-            else
+            if (!phone_line(from, line))
                 setup_line(from, line);
         return;
     }
@@ -1923,6 +2444,7 @@ void cards_tick(void)
         }
     while (C.fake && ezCardKeyTake())
         fake_tap();
+    ask_look();
     find_tempos(3.0);
     for (k = 0; k < EZ2_PLAYERS && C.db; k++) {
         Side *s = player(k);
@@ -1994,6 +2516,7 @@ void cards_setup_page(int frame_limit, const char *shot)
 {
     char line[EZ2_CARD_LINE + 1], msg[96] = "";
     int running = 1, frames = 0, done = 0, restart = 0, k;
+    const int readers = C.on && (C.readers || C.fake);
     double ask = 0.0;
 
     if (C.on) {
@@ -2005,7 +2528,7 @@ void cards_setup_page(int frame_limit, const char *shot)
     }
     while (running && ezPlatformPump()) {
         EzInputEvent ev[32];
-        int nev, i, p, here = 0, off = !C.on;
+        int nev, i, p, here = 0, off = !readers;
         const char *say;
 
         if (C.on && ezTimeMsF() - ask >= SETUP_ASK_MS) {
@@ -2167,6 +2690,8 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
         ez2_card_event e;
 
         if (phones_sets(from, line)) {  /* each has all of the player's that are not kept yet */
+            if (strncmp(line, "{\"ev\":\"at\"", 10) == 0)
+                continue;
             for (k = 0; k < C.nwait && !(C.wait[k].from == from && strncmp(C.wait[k].line, line, 12 + 7 + EZ2_CARD_ID) == 0); k++)
                 ;
             if (k == C.nwait && C.nwait < WAITING / 2)
@@ -2266,6 +2791,9 @@ void cards_credit(int on)
         if (on != C.credit)
             C.side[k].since = ezTimeMsF();
     }
+    if (!on && C.credit)
+        for (k = 0; k < EZ2_PLAYERS; k++)
+            C.side[k].door.until = 0.0;
     C.credit = on;
 }
 
@@ -2461,7 +2989,7 @@ unsigned cards_who(void)
         const Side *s = player(p);
         const char *c;
 
-        for (c = s ? s->uid : "-"; *c; c++)
+        for (c = s ? s->id : "-"; *c; c++)
             h = (h ^ (unsigned char)*c) * 16777619u;
         for (c = s ? s->card.name : ""; *c; c++)
             h = (h ^ (unsigned char)*c) * 16777619u;

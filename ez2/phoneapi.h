@@ -7,11 +7,16 @@
  * game knows. tools/ez2phones.c is the network; here are the answers, out of the game's
  * files and the settings folder's, and out of what the game says on the pipe.
  *
- * ONE REQUEST CHANGES SOMETHING, a player's own settings (ez2_card_setting), and it has to
- * be theirs. It is signed with what only the phone and the game know, the card's file name
+ * TWO REQUESTS DO SOMETHING: one changes a player's own settings (ez2_card_setting), the
+ * other signs them in. Both have to be theirs, and are signed with what only the phone and the game know, the card's file name
  * (the hash of its number), over a number that the game made for it and takes once: who
  * listens on the network can neither make one nor send it again. Nothing is written here:
  * the game is told (ez2_phoneapi_tell), does it when it has a moment, and says so.
+ *
+ * SIGNING IN wants somebody at the cabinet as well: the game asks for START on that side.
+ * A phone that the game does not know sends its card's file name along, hidden from the
+ * network (dhkey.h). One without the app has no card: it scans a code on the game's screen
+ * (`door`), which is one, made for it there and shown to nobody else, and needs no START.
  *
  * WHAT NEVER LEAVES: a card's number, a PIN, a phone code's secret - nor the name of a
  * player's file, which is a hash of the card's number, and a card with a four-byte number
@@ -27,7 +32,14 @@
  *   /api/song?mode=M&key=K        its scores: the machine's five and each player's best
  *   /api/players                  the players, and their rank in each mode
  *   /api/player?id=P&mode=M       one: the songs the rank is made of, every play, rivals
- *   /api/me?who=H                 which player has the card of that hash
+ *   /api/me?who=H                 which player has the card of that hash, and a `stamp` that is
+ *                                 another when /api/keep has something new; `door`, when H is
+ *                                 the code on the game's screen; `seat`, where the player is
+ *                                 signed in or what came of trying
+ *   /api/door                     a `nonce`, and `pub` for a new phone
+ *   /api/play?who=H&nonce=N&side=1[&name=..][&code=..][&pub=..&box=..]&sig=S    sign in there
+ *   /api/keep?id=P                all the scores of a player and their rivals, for a phone to
+ *                                 show where there is no game
  *   /api/results?id=P             the last songs they played, as the result's ADVANCED page
  *                                 has them (tools/ez2play/playlog.c), the newest first
  *   /api/settings?who=H           that player's settings, [value, least, most], and a `nonce`
@@ -60,14 +72,15 @@ typedef struct ez2_phonereply {
 ez2_phoneapi *ez2_phoneapi_open(const char *root, const char *exe, const char *build, const char *secret);
 void          ez2_phoneapi_close(ez2_phoneapi *a);
 
-/* A line of the game's (`{"ev":"live",...}` and `{"ev":"kept",...}`, tools/ez2play/phones.c); others are left
+/* A line of the game's (`live`, `kept`, `door` and `seat`, tools/ez2play/phones.c); others are left
  * alone. `now`: seconds, for how long ago a song was played. */
 void ez2_phoneapi_hear(ez2_phoneapi *a, const char *line, long long now);
 
 /* `target` is a GET's, with its `?`. Always fills `r`. */
 void ez2_phoneapi_ask(ez2_phoneapi *a, const char *target, long long now, ez2_phonereply *r);
 
-/* The next line for the game, `{"ev":"set","id":FILE,"n":N,"Key":V,...}`; 0 = none. */
+/* The next line for the game, `{"ev":"set","id":FILE,"n":N,"Key":V,...}` or
+ * `{"ev":"play","id":FILE,"side":1,"new":0,"door":0,"name":"","code":""}`; 0 = none. */
 int ez2_phoneapi_tell(ez2_phoneapi *a, char *line, size_t n);
 
 /* The signature of a request, `what`, by the card whose file is `leaf16`. */

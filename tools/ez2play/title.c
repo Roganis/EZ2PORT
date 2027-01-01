@@ -1221,7 +1221,7 @@ title_skinned:
             fd.out_frames = 128;
             fade_leave(&fd, frames);
         }
-        if (nev || cards_in() || (g_credit.need != 0 && g_credit.have != 0))
+        if (nev || cards_in() || cards_asked() || (g_credit.need != 0 && g_credit.have != 0))
             demo_from = frames;
         if (!go && !attract && !demo && demo_after && frames - demo_from >= demo_after) {
             demo = 1;

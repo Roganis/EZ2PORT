@@ -1004,7 +1004,7 @@ void select_opts_layers_draw(SelectState *st, const char *mode_name, int frames)
 void select_opts_hint_draw(SelectState *st, ez2_bga_clip *layout, const char *mode_name,
                            int course, int frames);
 /* cards.c - a player's card (ez2/cardprofile.h): nothing without one. */
-void cards_open(const char *root, int fake);
+void cards_open(const char *root, int fake, int readers);
 void cards_close(void);
 void cards_tick(void);                  /* once a frame of a menu */
 void cards_credit(int on);
@@ -1050,6 +1050,8 @@ int  cards_seat_draw(int player, int cv2);  /* the name for PLAYER 1 or 2; 0 = n
 int  cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
                      int duo, int rungs, int step[EZ2_PLAYERS]);
 int  cards_in(void);                     /* a card is signed in */
+int  cards_asked(void);                  /* a phone waits for START, to be */
+int  cards_starts(EzInputEvent *ev, int n);      /* a menu's events: a START that is for that is taken out */
 int  cards_reader(void);                 /* a card reader is connected */
 unsigned cards_who(void);                /* another number when other people play, or a card comes or goes */
 /* Player `p`'s tab: its name into `name`, and the songs they played in this mode as
@@ -1082,6 +1084,9 @@ void phones_screen(const char *screen);
 void phones_play(const char *mode, const char *song, double pos, const PhoneSide s[EZ2_PLAYERS], int duo);
 void phones_result(const PlayResult *r);
 int  phones_sets(int from, const char *line);
+int  phones_on(void);                    /* the program that answers them runs */
+void phones_seat(const char *id, int side, const char *is);
+void phones_door(const char *id, int side, const char *name);
 void phones_kept(const char *id, int n);
 /* playlog.c - a result in its player's file, for the phone app */
 void playlog_result(const PlayResult *r, const char *song);
@@ -1219,6 +1224,7 @@ int  advanced_on(void);
 void advanced_draw(int since);          /* `since`: frames a black key has been listened to */
 void advanced_close(void);
 EzTexture *rankbar_lettering(const unsigned char *rgb, int w, int h, int *right);
+void advanced_window(EzTexture *mask, EzTexture *art, const float at[4], float open);
 /* "+432.1" in the game's digits, with `align` halves of its width left of `x`; additive. */
 void       rankbar_number(EzTexture *const digit[10], const char *s, int align, float x, float y, unsigned rgb);
 unsigned   rankbar_colour(int tier, int frames);        /* the card rank's */

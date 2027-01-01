@@ -126,19 +126,8 @@ final class Cabinet {
         }
     }
 
-    /** What the app asks with in place of the card's number: see ez2/phoneapi.h. */
+    /** What the app asks with in place of the card's number: see ez2/phoneapi.h. The pages sign with it (key.js). */
     static String who(String number) { return sha("EZ2PORT phone/" + sha(number).substring(0, 16)); }
-
-    /** A request that changes this player's settings, signed as ez2/phoneapi.h says. */
-    static String signed(String number, String query) {
-        try {
-            javax.crypto.Mac m = javax.crypto.Mac.getInstance("HmacSHA256");
-            m.init(new javax.crypto.spec.SecretKeySpec(sha(number).substring(0, 16).getBytes(StandardCharsets.US_ASCII), "HmacSHA256"));
-            return query + "&sig=" + hex(m.doFinal(query.getBytes(StandardCharsets.US_ASCII)));
-        } catch (java.security.GeneralSecurityException e) {
-            throw new IllegalStateException(e);
-        }
-    }
 
     private static String hex(byte[] all) {
         StringBuilder o = new StringBuilder();

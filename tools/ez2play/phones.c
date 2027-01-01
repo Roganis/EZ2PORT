@@ -24,14 +24,15 @@
 
 static struct {
     int    which;                       /* the program's place + 1; 0 = none runs */
-    double said;
+    double said, look;
     char   at[16];
 } P;
 
 void phones_open(const char *root, const char *exe)
 {
-    char prog[1100], port[16];
-    const char *args[20];
+    char prog[1100], ui[1100], port[16];
+    const char *at = getenv("EZ2_PHONE_TEST_PORT");    /* the tests', next to somebody's own game */
+    const char *args[24];
     int n = 0;
 
     if (!g_cfg.phones || ez2_faithful() || !root || !ez2_cfgdir())
@@ -57,6 +58,13 @@ void phones_open(const char *root, const char *exe)
     args[n++] = "--build";
     snprintf(port, sizeof port, "%d", EZ2PORT_BUILD);
     args[n++] = port;
+    snprintf(ui, sizeof ui, "%s/phone", g_exe_dir[0] ? g_exe_dir : ".");
+    args[n++] = "--ui";
+    args[n++] = ui;
+    if (at) {
+        args[n++] = "--port";
+        args[n++] = at;
+    }
     args[n] = 0;
     P.which = ezPluginStartArgs(args);
 }
@@ -114,12 +122,48 @@ static void say(const char *at, const char *mode, const char *song, double pos, 
         ezPluginSendTo(P.which - 1, line);
 }
 
-/* What a player set on their phone, `{"ev":"set","id":FILE,"n":N,"Key":V,...}`; and that it
- * is kept, or it would be sent for ever. From the phones' own program and no other. */
+/* Asked every frame, and it can have ended: another game has the port. */
+int phones_on(void)
+{
+    if (P.which && ezTimeMsF() >= P.look) {
+        P.look = ezTimeMsF() + 500.0;
+        if (!ezPluginAlive(P.which - 1))
+            P.which = 0;
+    }
+    return P.which != 0;
+}
+
+/* What a player set on their phone, `{"ev":"set","id":FILE,"n":N,"Key":V,...}`, that one wants
+ * to sign in, `{"ev":"play",...}`, and where the phones find this machine, `{"ev":"at",...}`.
+ * From the phones' own program and no other. */
 int phones_sets(int from, const char *line)
 {
-    return P.which && from == P.which - 1 && strncmp(line, "{\"ev\":\"set\"", 11) == 0;
+    return P.which && from == P.which - 1 &&
+           (strncmp(line, "{\"ev\":\"set\"", 11) == 0 || strncmp(line, "{\"ev\":\"play\"", 12) == 0 ||
+            strncmp(line, "{\"ev\":\"at\"", 10) == 0);
 }
+
+/* What came of a phone's sign-in: waits, in, out, taken, late, wrong, full, no. */
+void phones_seat(const char *id, int side, const char *is)
+{
+    char line[96];
+
+    snprintf(line, sizeof line, "{\"ev\":\"seat\",\"side\":%d,\"id\":\"%s\",\"is\":\"%s\"}\n", side, id, is);
+    if (P.which && id[0])
+        ezPluginSendTo(P.which - 1, line);
+}
+
+/* The code on the screen, for a phone that has no card; "" = there is none now. `name`: who is in. */
+void phones_door(const char *id, int side, const char *name)
+{
+    char line[128];
+
+    snprintf(line, sizeof line, "{\"ev\":\"door\",\"side\":%d,\"id\":\"%s\",\"name\":\"%s\"}\n", side, id, name);
+    if (P.which)
+        ezPluginSendTo(P.which - 1, line);
+}
+
+/* That a phone's settings are kept, or they would be sent for ever. */
 
 void phones_kept(const char *id, int n)
 {

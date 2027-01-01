@@ -3,7 +3,7 @@ package ez2port.card;
 /** build.sh runs this first: the card against what the reader sends (main/pn532.c). */
 final class CardTest {
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
-    public static void main(String[] a) {
+    public static void main(String[] a) throws java.io.IOException {
         byte[] id = Card.make(), ask = { 0, (byte) 0xA4, 4, 0, 8, (byte) 0xF0, 'E', 'Z', '2', 'P', 'O', 'R', 'T', 0 };
         check(id.length == 8 && id[0] == (byte) 0xE2, "a card's number");
         check(java.util.Arrays.equals(id, Card.parse(Card.text(id))), "written and read back");
@@ -22,7 +22,16 @@ final class CardTest {
             check(Cabinet.place(no) == null, "no address: " + no);
         check(Cabinet.passes("/api/live") && Cabinet.passes("/disc") && !Cabinet.passes("/ui/app.js") && !Cabinet.passes("//x/api/"), "what is passed on");
         check(Cabinet.who("E2010203040506FF").equals("6e115f071a623fd0fad2ef6beb8465580b4a96205c5406bcc63d4c13f40d4f49"), "who the phone is, as ez2/phoneapi.c has it");
-        check(Cabinet.signed("E2010203040506FF", "who=x&nonce=1&NoteSpeed=400").equals("who=x&nonce=1&NoteSpeed=400&sig=5a626f3d7f42bbaf00ff914756b0cfcd61008c4f83251fcdea857dbcb47e353e"), "a signed request");
+        java.io.File d = java.nio.file.Files.createTempDirectory("kept").toFile();
+        Kept k = new Kept(new java.io.File(d, "x"));
+        String g = "0123456789abcdef";
+        check(k.all().isEmpty() && k.read(g).isEmpty(), "nothing kept yet");
+        check(k.write(g, "{\"n\":\"\u00e9\"}") && k.write(g, "{\"n\":\"\u00e8\"}") && k.all().equals(g) && k.read(g).equals("{\"n\":\"\u00e8\"}"), "a game's scores, and the newer ones");
+        for (String no : new String[] { null, "", "../x", "0123456789abcdeF", g + "0" }) check(!k.write(no, "x") && k.read(no).isEmpty(), "no game's name: " + no);
+        k.drop(g);
+        check(k.all().isEmpty(), "and forgotten");
+        new java.io.File(d, "x").delete();
+        d.delete();
         System.out.println("card ok");
     }
 }

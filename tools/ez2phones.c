@@ -10,7 +10,8 @@
  * What a player sets on their phone goes the other way, a line on the standard output that
  * the game reads as it does a card reader's.
  *
- *   TCP 5739   HTTP/1.1, GET only, one request a connection
+ *   TCP 5739   HTTP/1.1, GET only, one request a connection: the answers, and with --ui the
+ *              app's pages, for a phone that has no app
  *   UDP 5739   "EZ2PORT?" is answered with "EZ2PORT 1 5739", so the app finds the game
  *
  * APART FROM THE GAME: whatever a phone sends, a song goes on. It asks for a lower place
@@ -22,7 +23,7 @@
  * have a phone's browser ask it.
  *
  *   ez2phones --root DIR --exe FILE --config DIR [--songs DIR] [--text DIR] [--lang L]
- *             [--build TEXT] [--port N]
+ *             [--build TEXT] [--port N] [--ui DIR]
  */
 #ifdef _WIN32
 #define _CRT_RAND_S
@@ -51,6 +52,7 @@ typedef int sock;
 #endif
 
 #include "../ez2/cfgdir.h"
+#include "../ez2/file.h"
 #include "../ez2/phoneapi.h"
 #include "../ez2/savefile.h"
 #include "../ez2/textspec.h"
@@ -82,8 +84,21 @@ static ez2_mutex     g_mu;
 static char         *g_heard[64];       /* the game's lines, for the other thread */
 static int           g_nheard;
 static int           g_over;
+static int           g_port = EZ2_PHONE_PORT;
+static const char   *g_ui = "";         /* the pages' folder, for a phone without the app */
 
 /* ---- the game ------------------------------------------------------------- */
+
+static int wanted(const char *line)
+{
+    static const char *const is[] = { "live", "kept", "door", "seat" };
+    size_t i;
+
+    for (i = 0; i < sizeof is / sizeof is[0]; i++)
+        if (strncmp(line, "{\"ev\":\"", 7) == 0 && strncmp(line + 7, is[i], 4) == 0 && line[11] == '"')
+            return 1;
+    return 0;
+}
 
 static int hear(void *arg)
 {
@@ -93,7 +108,7 @@ static int hear(void *arg)
     while (fgets(line, sizeof line, stdin)) {
         char *c;
 
-        if ((strncmp(line, "{\"ev\":\"live\"", 12) != 0 && strncmp(line, "{\"ev\":\"kept\"", 12) != 0) || !(c = (char *)malloc(strlen(line) + 1)))
+        if (!wanted(line) || !(c = (char *)malloc(strlen(line) + 1)))
             continue;
         strcpy(c, line);
         ez2_mutex_lock(&g_mu);
@@ -110,6 +125,8 @@ static int hear(void *arg)
     return 0;
 }
 
+static void say_place(void);
+
 static int take_heard(void)
 {
     char *of[64];
@@ -123,6 +140,8 @@ static int take_heard(void)
     ez2_mutex_unlock(&g_mu);
     for (i = 0; i < n; i++) {
         ez2_phoneapi_hear(g_api, of[i], (long long)time(0));
+        if (strncmp(of[i], "{\"ev\":\"door\"", 12) == 0)
+            say_place();                /* it has a code to show, with this address in it */
         free(of[i]);
     }
     return !over;
@@ -190,7 +209,7 @@ static void reply(Conn *c, int status, const char *type, const char *body, size_
     char head[512];
     int h = snprintf(head, sizeof head,
                      "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %lu\r\nConnection: close\r\n"
-                     "Cache-Control: %s\r\nX-Content-Type-Options: nosniff\r\n\r\n",
+                     "Cache-Control: %s\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n\r\n",
                      status, say, type, (unsigned long)n,
                      strncmp(type, "image/", 6) == 0 ? "private, max-age=86400" : "no-store");
 
@@ -229,6 +248,37 @@ static int by_address(const char *in)
     return 1;
 }
 
+/* One of the pages, which are the app's own (reader/phone/assets/ui): a name and nothing
+ * that could lead out of their folder. 0 = it is not one. */
+static int page(Conn *c, const char *target)
+{
+    static const char *const type[][2] = { { "html", "text/html; charset=utf-8" }, { "css", "text/css; charset=utf-8" },
+                                           { "js", "text/javascript; charset=utf-8" }, { "webp", "image/webp" }, { "png", "image/png" } };
+    char name[40], path[2200];
+    const char *end;
+    unsigned char *b;
+    size_t i, n = strcspn(++target, "?");
+
+    if (!g_ui[0] || n >= sizeof name)
+        return 0;
+    memcpy(name, target, n);
+    name[n] = 0;
+    if (!n)
+        strcpy(name, "index.html");
+    i = strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789");
+    if (!i || name[i] != '.')
+        return 0;
+    end = name + i + 1;
+    for (i = 0; i < sizeof type / sizeof type[0] && strcmp(type[i][0], end) != 0; i++)
+        ;
+    if (i == sizeof type / sizeof type[0] || snprintf(path, sizeof path, "%s/%s", g_ui, name) >= (int)sizeof path ||
+        !(b = ez2_file_read(path, &n)))
+        return 0;
+    reply(c, 200, type[i][1], (const char *)b, n);
+    free(b);
+    return 1;
+}
+
 /* The request is whole: its first line is all that counts. */
 static void answer(Conn *c)
 {
@@ -246,6 +296,8 @@ static void answer(Conn *c)
         return;
     }
     *end = 0;
+    if (page(c, target))
+        return;
     ez2_phoneapi_ask(g_api, target, (long long)time(0), &r);
     while (ez2_phoneapi_tell(g_api, line, sizeof line))
         fputs(line, stdout);
@@ -335,8 +387,9 @@ static void found(sock u, int port)
     }
 }
 
-/* Where the phones find it, for the log - and to be typed when they do not. */
-static void say_where(int port)
+/* Where the phones find it, for the log - and to be typed when they do not. `first`: the
+ * first of them instead. */
+static void say_where(int port, char *first)
 {
     int any = 0;
 #ifdef _WIN32
@@ -361,7 +414,10 @@ static void say_where(int port)
             if (!a || ntohl(a->sin_addr.s_addr) >> 24 == 127 || !is_local(a) ||
                 !inet_ntop(AF_INET, (void *)&a->sin_addr, ip, sizeof ip))
                 continue;
-            printf("phones: %s port %d\n", ip, port);
+            if (first && !any)
+                snprintf(first, 32, "%s", ip);
+            else if (!first)
+                printf("phones: %s port %d\n", ip, port);
             any = 1;
         }
 #ifdef _WIN32
@@ -370,8 +426,37 @@ static void say_where(int port)
     if (all)
         freeifaddrs(all);
 #endif
-    if (!any)
+    if (!any && !first)
         printf("phones: port %d, and this machine is on no network yet\n", port);
+    fflush(stdout);
+}
+
+/* The one address a phone should go to: the way out of here is the network it is on, where a
+ * machine has others that go nowhere. Nothing is sent: a datagram's socket is only told where
+ * to, an address that is nobody's (RFC 5737). */
+static void say_place(void)
+{
+    struct sockaddr_in a;
+    socklen_t n = sizeof a;
+    char ip[32] = "";
+    sock s = socket(AF_INET, SOCK_DGRAM, 0);
+
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(0xc0000201ul);
+    a.sin_port = htons(9);
+    if (s != BAD) {
+        if (connect(s, (struct sockaddr *)&a, sizeof a) != 0 || getsockname(s, (struct sockaddr *)&a, &n) != 0 ||
+            ntohl(a.sin_addr.s_addr) >> 24 == 127 || !is_local(&a) || !inet_ntop(AF_INET, (void *)&a.sin_addr, ip, sizeof ip))
+            ip[0] = 0;
+        sock_close(s);
+    }
+    if (!ip[0])
+        say_where(g_port, ip);
+    if (ip[0])
+        printf("{\"ev\":\"at\",\"place\":\"%s:%d\"}\n", ip, g_port);
+    else
+        printf("{\"ev\":\"at\",\"place\":\"\"}\n");
     fflush(stdout);
 }
 
@@ -433,6 +518,7 @@ int main(int argc, char **argv)
         else if (strcmp(k, "--text") == 0) text = v;
         else if (strcmp(k, "--lang") == 0) lang = v;
         else if (strcmp(k, "--build") == 0) build = v;
+        else if (strcmp(k, "--ui") == 0) g_ui = v;
         else if (strcmp(k, "--port") == 0) port = atoi(v);
         else break;
     }
@@ -487,7 +573,8 @@ int main(int argc, char **argv)
         printf("phones: port %d is taken - no phone is answered\n", port);
         return 1;
     }
-    say_where(port);
+    g_port = port;
+    say_where(port, 0);
     while (take_heard()) {
         struct timeval wait = { 0, 250000 };    /* the game's lines are looked at so often */
         fd_set rd, wr;

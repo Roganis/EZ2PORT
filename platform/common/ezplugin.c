@@ -328,6 +328,11 @@ int ezPluginRead(char *line, int cap)
     return ezPluginReadFrom(&which, line, cap);
 }
 
+int ezPluginAlive(int which)
+{
+    return which >= 0 && which < PROGRAMS && g_prog[which].proc && !SDL_WaitProcess(g_prog[which].proc, false, 0);
+}
+
 int ezPluginRunning(void)
 {
     int i;

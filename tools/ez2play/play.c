@@ -4457,7 +4457,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
             nev = 0;
             if (draw_pass)
                 cards_tick();
-            if (running && (cards_in() || (g_credit.need && g_credit.have != demo_coins))) {
+            if (running && (cards_in() || cards_asked() || (g_credit.need && g_credit.have != demo_coins))) {
                 res->demo_out = DEMO_LEFT;
                 running = 0;
             }

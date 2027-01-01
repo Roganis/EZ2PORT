@@ -6,7 +6,12 @@ With EZ2_ROOT and EZ2_EXE (the game's folder, its unpacked executable) the songs
 
 SPDX-License-Identifier: GPL-3.0-or-later
 """
-import hashlib, hmac, json, os, socket, struct, subprocess, sys, tempfile, time, urllib.parse
+import hashlib, hmac, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, urllib.parse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from phoneclient import Phone
+
+UI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "reader", "phone", "assets", "ui")
 
 UID, PIN, SECRET, ADDED = "04A23B91AABBCC", "0123456789abcdef0123456789abcdef", "JBSWY3DPEHPK3PXP", "E2001122334455FF"
 sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
@@ -72,7 +77,8 @@ with tempfile.TemporaryDirectory() as d:
     with open(os.path.join(cards, "notes.ini"), "w") as f:
         f.write("Name = NOBODY\n")
     root, exe = os.environ.get("EZ2_ROOT", ""), os.environ.get("EZ2_EXE", "")
-    p = subprocess.Popen([sys.argv[1], "--root", root, "--exe", exe, "--config", d, "--build", "7", "--port", str(port)],
+    p = subprocess.Popen([sys.argv[1], "--root", root, "--exe", exe, "--config", d, "--build", "7", "--port", str(port),
+                          "--ui", UI],
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
         end = time.time() + 10
@@ -162,10 +168,64 @@ with tempfile.TemporaryDirectory() as d:
         check(get("/api/results", id=leaf(UID)) == 404 and get("/api/results", id=get("/api/players")["players"][0]["id"]) in
               ({"results": []}, {"results": [{"t": 5, "key": "babydance"}, {"t": 3}]}), "by who they are")
 
+        # the copy a phone keeps: theirs and their rivals', and a word on when it is out of date
+        r, me = get("/api/keep", id=me["id"]), get("/api/me", who=who(UID))
+        kiki = next(x["id"] for x in get("/api/players")["players"] if x["name"] == "KIKI")
+        check(r["machine"] == get("/api/hello")["machine"] and len(r["machine"]) == 16 and r["stamp"] == me["stamp"], "a copy says which game's and of when")
+        check(r["me"]["id"] == me["id"] and sorted(r["players"]) == sorted([me["id"], kiki]), "it has the player and their rivals")
+        check(r["players"][kiki]["StreetMix"]["of"]["plays"][0]["score"] == 200000 and r["results"]["results"][0]["t"] == 5, "their scores and last results")
+        check(list(get("/api/keep", id=kiki)["players"]) == [kiki], "a rival has not got them back")
+        check(get("/api/keep", id=leaf(UID)) == 404 and get("/api/keep") == 404, "and nobody else's")
+        with open(os.path.join(cards, leaf("04FF") + ".plays"), "a") as f:
+            f.write("play StreetMix 2 8000 1 1 babydance\ngrade 7\nscore 1000\n")
+        time.sleep(2.5)           # it looks every two seconds
+        check(get("/api/me", who=who(UID))["stamp"] != me["stamp"], "a rival's new score is something new to keep")
+
+        # signing in: what the game is told, and who can ask
+        def game_hears(ev):
+            while True:
+                x = p.stdout.readline()
+                if x.startswith(b"{") and json.loads(x)["ev"] == ev:
+                    return json.loads(x)
+        ask_ = lambda path, q: get(path + "?" + q)
+        mine, new, web = Phone(ADDED, ask_), Phone("E2AA", ask_), Phone("E4BB", ask_)
+        check(mine.play(side=2) == {"ok": 1}, "a player asks for a side")
+        x = game_hears("play")
+        check(x == {"ev": "play", "id": leaf(UID), "side": 2, "new": 0, "door": 0, "name": "", "code": ""}, "the game is asked, for the player's own file: %s" % x)
+        check(mine.me()["seat"] == {"side": 2, "is": "sent"}, "and has not answered yet")
+        tell({"ev": "seat", "side": 2, "id": leaf(UID), "is": "in"})
+        check(mine.me()["seat"]["is"] == "in" and "seat" not in Phone("04FF", ask_).me(), "then it has, and only they are told")
+        check(mine.play(side=3) == 404 and mine.play() == 404 and mine.play(side=1, by=leaf("04FF")) == 404, "no such side, another's signature")
+        check(mine.play(side=1, nonce="0" * 32) == 404, "a number the game never gave")
+        check(new.play(side=1) == 404 and new.play(side=1, code="123456") == 404, "a new phone says a name, and a code is for the other way in")
+        check(new.play(side=1, name='no"b{o') == {"ok": 1}, "a new one")
+        x = game_hears("play")
+        check(x["id"] == leaf("E2AA") and x["new"] == 1 and '"' not in x["name"] and "{" not in x["name"], "the game gets its file's name, which was hidden: %s" % x)
+        check(web.me() == {} and web.play(name="X") == 404, "a code that is not on the screen")
+        tell({"ev": "door", "side": 1, "id": leaf("E4BB"), "name": ""})
+        check(web.me() == {"door": {"side": 1, "name": ""}} and web.play() == 404 and web.play(code="12345") == 404, "one that is")
+        check(web.play(name="X", side=2) == {"ok": 1}, "lets a new player in")
+        x = game_hears("play")
+        check(x["side"] == 1 and x["door"] == 1 and x["name"] == "X", "on its own side: %s" % x)
+        tell({"ev": "door", "side": 1, "id": "", "name": ""})
+        check("door" not in web.me() and web.play(name="X") == 404, "until it is closed")
+
+        # the pages' own arithmetic (key.js), with the game's
+        if shutil.which("node"):
+            said_ = subprocess.run(["node", "-e", """const K = require(process.argv[1]), d = JSON.parse(process.argv[2]), id = "E2CC";
+                console.log(K.sign(id, new URLSearchParams({ who: K.who(id), nonce: d.nonce, side: 1, name: "JS", ...K.hide(id, d) }).toString()))""",
+                                    os.path.join(UI, "key.js"), json.dumps(new.door())], capture_output=True, text=True).stdout.strip()
+            check(get("/api/play?" + said_) == {"ok": 1} and game_hears("play")["id"] == leaf("E2CC"), "a page signs and hides as the game reads it")
+
+        # the pages, for a phone without the app
+        for path, kind in (("/", b"text/html"), ("/app.js", b"text/javascript"), ("/app.css?x", b"text/css"), ("/gem0.webp", b"image/webp"), ("/icon.png", b"image/png")):
+            head = raw(b"GET " + path.encode() + b" HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n\r\n" % port).partition(b"\r\n\r\n")[0]
+            check(head.startswith(b"HTTP/1.1 200") and kind in head, "a page: " + path)
+
         for bad in (b"POST /api/players HTTP/1.1\r\n\r\n", b"GET ../../etc/passwd HTTP/1.1\r\n\r\n", b"\0\0\0\r\n\r\n",
-                    b"GET /api/hello HTTP/1.1\r\nHost: example.org\r\n\r\n", b"GET /" + b"a" * 5000, b"GET /\r\n\r\n"):
+                    b"GET /api/hello HTTP/1.1\r\nHost: example.org\r\n\r\n", b"GET /" + b"a" * 5000, b"GET /\r\n\r\n", b"GET / HTTP/1.1\r\nHost: example.org\r\n\r\n"):
             check(raw(bad)[:10] in (b"HTTP/1.1 4", b""), "refused: %r" % bad[:40])
-        for path in ("/", "/api", "/api/helloo", "/disc?mode=StreetMix&key=../../song", "/api/song?mode=StreetMix&key=%2e%2e%2f",
+        for path in ("/../phones.key", "/..", "/app.ini", "/.html", "/app.js/..", "/%2e%2e/phones.key", "/cards", "/api", "/api/helloo", "/disc?mode=StreetMix&key=../../song", "/api/song?mode=StreetMix&key=%2e%2e%2f",
                      "/api/songs?mode=" + "x" * 500, "/api/player?id=%00", "/cards/" + leaf(UID) + ".ini", "/phones.key"):
             check(get(path) == 404, "not there: " + path[:50])
 
@@ -192,7 +252,7 @@ with tempfile.TemporaryDirectory() as d:
 
         everything = b"".join(said).lower()
         for what, word in (("number", UID), ("added card", ADDED), ("PIN", PIN), ("secret", SECRET), ("file", leaf(UID)),
-                           ("rival's file", leaf("04FF"))):
+                           ("rival's file", leaf("04FF")), ("new phone's file", leaf("E2AA"))):
             check(word.lower().encode() not in everything, "no %s was ever sent" % what)
         p.stdin.close()
         check(p.wait(timeout=5) == 0, "it ends with the game")
