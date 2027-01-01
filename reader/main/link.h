@@ -114,8 +114,8 @@ typedef struct {
                                      the combo and the judgement are seen through, percent */
     const char        *mode;      /* RANK: the game's name for it           */
     int32_t            rank[7];   /* RANK: points in tenths, colour 0..10, the way to the next in
-                                     percent and points, what the last song brought, songs, HOT ones;
-                                     RANKROW: which, HOT, difficulty, level, achievement, points */
+                                     percent and points, what the last song brought, songs, CLASSIC ones;
+                                     RANKROW: which, CLASSIC, difficulty, level, achievement, points */
     const char        *label;     /* SEARCHROW: the row's name; what it says is in `text` */
     int32_t            search[6]; /* SEARCH: songs (-1 = no mode is chosen), something is asked for;
                                      SEARCHROW, from the third: which, a range's two ends, its last place */

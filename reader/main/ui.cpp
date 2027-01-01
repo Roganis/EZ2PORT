@@ -162,7 +162,7 @@ struct Key {
     const Sprite *icon;
     bool          big;
 };
-enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_THOT, K_TOTHER, K_RUP, K_RDOWN, K_RBACK, K_SEARCH, K_SL, K_SR = K_SL + 3, K_SBACK = K_SR + 3, K_SCLEAR, K_SSHOW, K_CARDS, K_CADD, K_CSTOP, K_CDROP, K_CDONE, K_CODE, K_CNEW, K_CODEBACK, K_CSETUP, K_QBACK, K_QNEXT, K_RIVALS, K_VUP, K_VDOWN, K_VBACK, K_COUNT };
+enum { K_NONE, K_CLEAR, K_BACK, K_YES, K_NO, K_UP, K_ADD, K_DOWN, K_DEL, K_CANCEL, K_NEXT, K_PIN0, K_PINDEL = K_PIN0 + 10, K_PINOK, K_PINCANCEL, K_OPTIONS, K_OUT, K_LEFT, K_RIGHT, K_DONE, K_PAGE, K_SIDE, K_CUP, K_CDOWN, K_CSHOW, K_CBACK, K_TCOVER, K_TLIFT, K_TCOMBO, K_TJUDGE, K_RANK, K_TCLASSIC, K_TBMS, K_RUP, K_RDOWN, K_RBACK, K_SEARCH, K_SL, K_SR = K_SL + 3, K_SBACK = K_SR + 3, K_SCLEAR, K_SSHOW, K_CARDS, K_CADD, K_CSTOP, K_CDROP, K_CDONE, K_CODE, K_CNEW, K_CODEBACK, K_CSETUP, K_QBACK, K_QNEXT, K_RIVALS, K_VUP, K_VDOWN, K_VBACK, K_COUNT };
 
 static const Key KEYS_RECENT[] = { { K_CLEAR, { 8, 222, 109, 40 }, "CLEAR LIST", 2, nullptr, false }, { K_SIDE, { 123, 222, 109, 40 }, "", 1, nullptr, false }, { K_BACK, { 8, 270, 224, 42 }, "BACK", 0, nullptr, false } };
 static const Key KEYS_PROMPT[] = { { K_YES, { 8, 208, 224, 52 }, "CREATE PROFILE", 1, nullptr, true }, { K_NO, { 8, 268, 224, 44 }, "NOT NOW", 0, nullptr, false } };
@@ -200,7 +200,7 @@ static const Key KEYS_SEARCH[] = { FK(0), FK(1), FK(2), { K_SBACK, { 8, 275, 62,
 static const Key KEYS_SESSION_V[]  = { SESSION3, { K_RIVALS, { 8, 243, 224, 34 }, "RIVALS", 1, nullptr, false } };
 static const Key KEYS_SESSION_VR[] = { SESSION3, { K_RANK, { 8, 243, 109, 34 }, "RANK", 1, nullptr, false }, { K_RIVALS, { 123, 243, 109, 34 }, "RIVALS", 1, nullptr, false } };
 static const Key KEYS_RIVALS[] = { { K_VUP, { 8, 268, 54, 44 }, "", 0, &IMG_UP, false }, { K_VDOWN, { 66, 268, 54, 44 }, "", 0, &IMG_DOWN, false }, { K_VBACK, { 124, 268, 108, 44 }, "BACK", 1, nullptr, false } };
-static const Key KEYS_RANK[] = { { K_THOT, { 8, 96, 109, 34 }, "HOT", 0, nullptr, false }, { K_TOTHER, { 123, 96, 109, 34 }, "OTHERS", 0, nullptr, false },
+static const Key KEYS_RANK[] = { { K_TCLASSIC, { 8, 96, 109, 34 }, "CLASSIC", 0, nullptr, false }, { K_TBMS, { 123, 96, 109, 34 }, "BMS", 0, nullptr, false },
     { K_RUP, { 8, 268, 54, 44 }, "", 0, &IMG_UP, false }, { K_RDOWN, { 66, 268, 54, 44 }, "", 0, &IMG_DOWN, false }, { K_RBACK, { 124, 268, 108, 44 }, "BACK", 1, nullptr, false } };
 static const Key KEYS_OPTIONS[] = { { K_LEFT, { 8, 206, 54, 54 }, "", 0, &IMG_LEFT, false }, { K_RIGHT, { 178, 206, 54, 54 }, "", 0, &IMG_RIGHT, false }, { K_DONE, { 8, 268, 224, 44 }, "DONE", 1, nullptr, true },
     { K_PAGE, { 66, 206, 108, 54 }, "", 1, nullptr, true } };                /* last: only on the row that has a page */
@@ -264,7 +264,7 @@ static void draw_keys(Screen s, int id, bool live)
         const Key &q = k[i];
         int dx = live ? slide(1 + (q.r.y - 120) / 48) : 0, h = 0;
         const int  g  = live ? s_glow[q.id] : 0;
-        const int  kind = q.id == (s_combo ? s_text ? K_TJUDGE : K_TCOMBO : s_lift ? K_TLIFT : K_TCOVER) || q.id == (s_rank_page < RANK_HALF ? K_THOT : K_TOTHER) ? 1 : q.id == K_SSHOW && !find_can() ? 0 : q.kind;      /* the tab that is up */
+        const int  kind = q.id == (s_combo ? s_text ? K_TJUDGE : K_TCOMBO : s_lift ? K_TLIFT : K_TCOVER) || q.id == (s_rank_page < RANK_HALF ? K_TCLASSIC : K_TBMS) ? 1 : q.id == K_SSHOW && !find_can() ? 0 : q.kind;      /* the tab that is up */
         const bool on = live && s_key == q.id;
         while (KEY_HEIGHTS[h] != q.r.h) h++;
         /* now and then a light runs over the key that goes on */
@@ -373,8 +373,8 @@ static void cover_tell(void)
 #define RANK_COLOURS 11
 static const char *const RANK_NAMES[RANK_COLOURS] = { "WHITE", "ORANGE", "YELLOW", "GREEN", "BLUE", "PURPLE", "RED", "BRONZE", "SILVER", "GOLD", "RAINBOW" };
 
-/* The page is its first song: 0..24 of the HOT ones, 25..49 of the others. The rows
- * have no gap: the others begin where the HOT ones end. */
+/* The page is its first song: 0..24 of the CLASSIC ones, 25..49 of the BMS ones. The rows
+ * have no gap: the BMS ones begin where the CLASSIC ones end. */
 static int rank_count(int half) { return half ? s_rank.rows - s_rank.hot : s_rank.hot; }
 static void rank_turn(int to)
 {
@@ -500,14 +500,14 @@ static void press(int id)
     if (S == COVER && (id == K_LEFT || id == K_RIGHT)) { cover_skin(id == K_LEFT ? -1 : 1); return; }
     switch (id) {
     case K_RANK: s_rank_page = s_rank.hot || !s_rank.rows ? 0 : RANK_HALF; s_rank_at = 1000; s_rank_wait = 0; go(RANK); break;
-    case K_THOT: rank_turn(0); break;
+    case K_TCLASSIC: rank_turn(0); break;
     case K_SEARCH: s_find_at = 1000; H.search(SEARCH_ASK, 0, 0); go(SEARCH); break;
     case K_SL: case K_SL + 1: case K_SL + 2: find_step(id - K_SL + SEARCH_RANGES, -1); break;
     case K_SR: case K_SR + 1: case K_SR + 2: find_step(id - K_SR + SEARCH_RANGES, 1); break;
     case K_SBACK: home(); break;
     case K_SCLEAR: s_find_new = -1; s_find_mine = 0; H.search(SEARCH_CLEAR, 0, 0); break;
     case K_SSHOW: if (find_can()) { s_find_wait = 0; find_tell(); H.search(SEARCH_SHOW, 0, 0); } break;
-    case K_TOTHER: rank_turn(RANK_HALF); break;
+    case K_TBMS: rank_turn(RANK_HALF); break;
     case K_RUP: rank_turn(s_rank_page - RANK_LINES); break;
     case K_RDOWN: rank_turn(s_rank_page + RANK_LINES); break;
     case K_RBACK: home(); break;

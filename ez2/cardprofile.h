@@ -261,8 +261,8 @@ size_t ez2_card_msg_cover(char *out, size_t n, const ez2_covers *c);
 size_t ez2_card_msg_green(char *out, size_t n, int number);
 /* The rank (skill.h) in one mode, the points in tenths: its colour 0..10, how far to the
  * next in percent and in points, `plus` = what the last song brought, `rows` = the
- * songs in it, `hot` of them the HOT ones, which the reader then asks for. An older reader passes over both. */
-size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int hot);
+ * songs in it, `hot` (as it was first called) of them the CLASSIC ones, which the reader then asks for. An older reader passes over both. */
+size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int classic);
 /* `title`: what the reader can write of it, ASCII. */
 size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r, const char *title);
 /* The search page (songsearch.h): how many songs it finds, -1 = no mode is chosen yet,

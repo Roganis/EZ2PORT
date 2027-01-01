@@ -82,7 +82,7 @@ static void range_text(char *out, size_t n, const char *unit, int lo, int hi, in
 void ez2_search_text(const ez2_search *s, int row, char *out, size_t n)
 {
     static const char *const kPlays[RANKS] = { "ANY", "NOT CLEARED", "CLEARED", "BELOW S", "BELOW A" };
-    static const char *const kFrom[FROMS] = { "ANY", "HOT", "OTHERS" };       /* as the reader's rank has them */
+    static const char *const kFrom[FROMS] = { "ANY", "CLASSIC", "BMS" };      /* as the reader's rank has them */
     const int *r = s->range[row == EZ2_SEARCH_BPM];
 
     if (n)
@@ -251,7 +251,7 @@ int ez2_search_run(const ez2_search *s, const ez2_search_in *in, int *view, int 
 {
     const ez2_songdb *db = in->db;
     const int plays = plays_asked(s, in);
-    ez2_keymap song, hot;               /* the entries, and the keys of the game's HOT */
+    ez2_keymap song;                    /* the entries */
     signed char (*grade)[EZ2_SONGDB_STEPS] = 0;
     Found *f;
     int i, k, n = 0, ok;
@@ -259,20 +259,12 @@ int ez2_search_run(const ez2_search *s, const ez2_search_in *in, int *view, int 
     if (db->count <= 0 || max <= 0)
         return 0;
     memset(&song, 0, sizeof song);
-    memset(&hot, 0, sizeof hot);
     f = (Found *)malloc((size_t)db->count * sizeof *f);
     ok = f != 0;
     if (ok && plays) {
         ok = ez2_keymap_init(&song, db->count);
         for (i = 0; ok && i < db->count; i++)
             ok = ez2_keymap_put(&song, db->entries[i].key, i) >= 0;
-    }
-    if (ok && s->from) {
-        const ez2_song_group *g = &db->groups[EZ2_SONGDB_CAT_HOT];
-
-        ok = ez2_keymap_init(&hot, g->count);
-        for (i = 0; ok && i < g->count; i++)
-            ok = ez2_keymap_put(&hot, g->keys[i], i) >= 0;
     }
     if (ok && plays) {
         grade = (signed char (*)[EZ2_SONGDB_STEPS])malloc((size_t)db->count * sizeof *grade);
@@ -292,7 +284,7 @@ int ez2_search_run(const ez2_search *s, const ez2_search_in *in, int *view, int 
         unsigned bits;
         int t;
 
-        if (e->steps[0].level <= 0 || (s->from && (ez2_keymap_get(&hot, e->key) >= 0) != (s->from == 1)))
+        if (e->steps[0].level <= 0 || (s->from && e->bms != (s->from == 2)))
             continue;
         bits = tiers(s, in, i, grade ? grade[i] : 0);
         if (!bits || (s->title && title_letter(in, e) != s->title))
@@ -309,7 +301,6 @@ int ez2_search_run(const ez2_search *s, const ez2_search_in *in, int *view, int 
     for (i = 0; i < n; i++)
         view[i] = f[i].entry;
     ez2_keymap_free(&song);
-    ez2_keymap_free(&hot);
     free(grade);
     free(f);
     return n;

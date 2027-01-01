@@ -264,21 +264,19 @@ unsigned rankbar_lit(unsigned rgb, float a)
 
 static float letter_w(char c) { return c == '.' ? 4.0f : 9.0f; }
 
-/* "432.1" in column `col`: from `x` on, about it, or up to it. The game has no plus and
- * no white dot among its digits, so those are drawn, in the digits' own stroke. */
-static void number(int tenths, int col, float x, float y, unsigned rgb)
+/* The game has no plus and no white dot among its digits, so those are drawn, in the
+ * digits' own stroke. */
+void rankbar_number(EzTexture *const digit[10], const char *s, int align, float x, float y, unsigned rgb)
 {
-    char s[24];
     float w = 0.0f;
     int i;
 
-    snprintf(s, sizeof s, "%s%d.%d", col == 1 ? "+" : "", tenths / 10, tenths % 10);
     for (i = 0; s[i]; i++)
         w += letter_w(s[i]);
-    x = (float)(int)(x - w * (float)col * 0.5f);
+    x = (float)(int)(x - w * (float)align * 0.5f);
     for (i = 0; s[i]; x += letter_w(s[i++])) {
         if (s[i] >= '0' && s[i] <= '9') {
-            EzTexture *t = B.digit[s[i] - '0'];
+            EzTexture *t = digit[s[i] - '0'];
 
             ezBindTexture(0, t);
             if (t)
@@ -294,6 +292,15 @@ static void number(int tenths, int col, float x, float y, unsigned rgb)
             ezDrawRect(x + 3.0f, y + 9.0f, x + 5.0f, y + 12.0f, rgb);
         }
     }
+}
+
+/* "432.1" in column `col`: from `x` on, about it, or up to it. */
+static void number(int tenths, int col, float x, float y, unsigned rgb)
+{
+    char s[24];
+
+    snprintf(s, sizeof s, "%s%d.%d", col == 1 ? "+" : "", tenths / 10, tenths % 10);
+    rankbar_number(B.digit, s, col, x, y, rgb);
 }
 
 /* One of the panel's two pictures, as its clip draws them: what it dims, what it adds. */
@@ -327,7 +334,7 @@ static unsigned mixed(unsigned a, unsigned b, float t)
     return out;
 }
 
-static unsigned colour(int tier, int frames)
+unsigned rankbar_colour(int tier, int frames)
 {
     /* the reader's own (its ui.cpp) */
     static const unsigned k[EZ2_SKILL_TIERS - 1] = { 0xf2fbff, 0xff8f2a, 0xffd21a, 0x52e06a, 0x4d9bff,
@@ -365,7 +372,7 @@ void rankbar_draw(int frames, int duo)
         if (B.tier[p] >= 0 && tier > B.tier[p])
             B.flash[p] = FLASH_FOR;
         B.tier[p] = tier;
-        c = colour(tier, frames);
+        c = rankbar_colour(tier, frames);
         window(B.mask, x, y, 9, 6, a << 24 | a << 16 | a << 8 | a);
         window(B.art, x, y, 2, 2, rankbar_lit(0xffffff, open));
         ezBindTexture(0, 0);
@@ -441,7 +448,7 @@ void rankbar_draw_up(int n, int duo, int on)
     if (n >= 20 || !on) {
         const float u = (float)n / 15.0f;
         const float half = n < 15 ? 150.0f * (1.0f - (1.0f - u) * (1.0f - u)) : n & 2 ? 141.0f : 149.0f;
-        const unsigned c = 0xff000000u | (both ? 0x6be4ff : mixed(colour(B.from[who], n), colour(B.to[who], n), turn));
+        const unsigned c = 0xff000000u | (both ? 0x6be4ff : mixed(rankbar_colour(B.from[who], n), rankbar_colour(B.to[who], n), turn));
         float v[6];
         int i;
 
@@ -466,12 +473,12 @@ void rankbar_draw_up(int n, int duo, int on)
             x += 600.0f * in * in;
         if (out > 0.0f)
             x -= 604.0f * (out < 1.0f ? 1.0f - (1.0f - out) * (1.0f - out) : 1.0f);
-        word_draw(x, y, size, turn, colour(B.from[p], n), colour(B.to[p], n));
+        word_draw(x, y, size, turn, rankbar_colour(B.from[p], n), rankbar_colour(B.to[p], n));
         if (turn > 0.0f && turn < 1.0f) {       /* the sweep's own light */
             const float g = x + WORD_W * size * (turn - 0.5f);
 
             ezBindTexture(0, 0);
-            ezDrawRect(g - 3.0f * size, y - 34.0f * size, g + 3.0f * size, y + 34.0f * size, 0xe0000000u | colour(B.to[p], n));
+            ezDrawRect(g - 3.0f * size, y - 34.0f * size, g + 3.0f * size, y + 34.0f * size, 0xe0000000u | rankbar_colour(B.to[p], n));
         }
     }
     ezBindTexture(0, 0);

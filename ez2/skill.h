@@ -9,10 +9,13 @@
  *
  *   a play's worth    level x 10 x achievement: up to 210 points
  *   the achievement   nine tenths the rate the result shows, one the longest combo
- *   the rank          the best 25 songs of the game's HOT category and the best 25
- *                     others, each by its best chart, in one key mode
- *   its colour        the share of what the mode's own charts could give at most:
- *                     the modes' levels are too unlike for one scale of points
+ *   the rank          CLASSIC and BMS: the best 25 of EZ2's own songs and the best
+ *                     25 of the added ones, each by its best chart, in one key mode.
+ *                     An added song that says which EZ2 it is from is CLASSIC
+ *   its colour        the share of what could be had at most: the mode's own charts
+ *                     for CLASSIC, and for BMS the added ones, place by place no more
+ *                     than CLASSIC's. So the 26th BMS song, or a harder one than the
+ *                     game has, asks nothing more of anybody
  *
  * WHAT IS KEPT is the achievement and WHAT THE CHART WAS (its notes, its tempo and
  * its timing windows, as a number), never the level. So a song that is rated anew
@@ -96,12 +99,13 @@ void ez2_skill_drop(ez2_skill_book *b, int i);
 
 typedef struct ez2_skill_row {
     char key[EZ2_SONGDB_KEY + 1];
-    int  tier, level, ach, pts, hot;
+    int  tier, level, ach, pts, classic;
 } ez2_skill_row;
 
 typedef struct ez2_skill_rank {
-    int           pts, max;
-    int           n, hot;                       /* the rows: the HOT ones first, each kind best first */
+    int           pts, max;                     /* both halves together */
+    int           half[2], of[2];               /* CLASSIC and BMS: the points, and the most */
+    int           n, classic;                   /* the rows: the CLASSIC ones first, each kind best first */
     ez2_skill_row row[2 * EZ2_SKILL_HALF];
 } ez2_skill_rank;
 

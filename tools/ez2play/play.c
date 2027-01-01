@@ -2213,6 +2213,37 @@ static void catch_tail_close(int *pend, int lane, ez2_score *sc,
     ez2_skin_on_judge(skin_for_lane(lane), EZ2_J_KOOL, track_for_lane(lane), -1);
 }
 
+/* For the result's ADVANCED page: a press, `ms` after its note (before it: below nought). */
+static void trace_hit(PlayTrace *t, int p, double ms, ez2_judgement v)
+{
+    const int at = (int)floor(ms / TRACE_MS + 0.5) + TRACE_SIDE;
+    const int bin = at < 0 ? 0 : at > 2 * TRACE_SIDE ? 2 * TRACE_SIDE : at;
+
+    if (v < EZ2_J_KOOL || v > EZ2_J_MISS)
+        return;
+    t->hit[p][bin][v - EZ2_J_KOOL]++;
+    t->early[p] += ms < 0.0;
+    t->late[p] += ms > 0.0;
+    t->sum[p] += ms;
+}
+
+/* ...and the gauge, `at` (0..1) into the song. */
+static void trace_gauge(PlayTrace *t, double at, const ez2_score *a, const ez2_score *b)
+{
+    const int to = at >= 1.0 ? TRACE_GAUGE : at < 0.0 ? 0 : (int)(at * TRACE_GAUGE) + 1;
+    int p;
+
+    if (to <= t->gauge_n)               /* the step it is in, until it is over */
+        t->gauge_n = to > 0 ? to - 1 : 0;
+    for (; t->gauge_n < to; t->gauge_n++)
+        for (p = 0; p < EZ2_PLAYERS; p++) {
+            const ez2_score *s = p ? b : a;
+            const float v = s && s->gauge_max > 0.0f ? s->gauge / s->gauge_max : 0.0f;
+
+            t->gauge[p][t->gauge_n] = (unsigned char)((v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v) * 200.0f + 0.5f);
+        }
+}
+
 /* A chart's board as it is on disk now, the score just saved marked. */
 void ranking_print(const ez2_ranking *t, int place, const char *key)
 {
@@ -3563,7 +3594,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
              * player, and under CV2 ROUND <stage> with no mask of its own.
              * The .str names ROUND 1, whatever the stage. */
             int  battle = duo && game_mode_index(gds_mode) != 1;
-            int  beat = o->round >= 0 && o->round < 4 ? o->round + 1 : 1;
+            int  beat = o->round >= 0 && o->round < 4 && !o->demo ? o->round + 1 : 1;
 
             if (battle || cv2) {
                 if (battle && !cv2) {
@@ -5027,6 +5058,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                         /* for the screen oracle: where the presses land */
                         dt_sum += press - g_notes[best].time_ms;
                         dt_n++;
+                        trace_hit(&res->trace, duo && lane_player[lane] ? 1 : 0, press - g_notes[best].time_ms, v);
                         g_notes[best].judged = 1;
                         g_notes[best].head_grade = (unsigned char)v;
                         if (g_notes[best].hold_ticks &&
@@ -5489,6 +5521,8 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                                                               now - LEAD_IN_MS,
                                                               chart.ticks_per_measure),
                                    &ini2);
+            if (!counting && !walk_ended)
+                trace_gauge(&res->trace, (now - LEAD_IN_MS) / (end_ms > LEAD_IN_MS ? end_ms - LEAD_IN_MS : 1.0), &sc, duo ? &sc2 : 0);
             /* The pump draws a judgement per instalment; so does the HUD -
              * AND EACH FIELD DRAWS ITS OWN. Two players is two panels with
              * a judgement plate and a combo readout each, so a plate raised

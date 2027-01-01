@@ -33,31 +33,28 @@ static ez2_skill_play play(const char *key, int tier, int ach, uint64_t chart)
     return p;
 }
 
-static char g_keys[2][64][EZ2_SONGDB_KEY + 1];
-static ez2_song_entry g_songs[70];
+static char g_keys[64][EZ2_SONGDB_KEY + 1];
+static ez2_song_entry g_songs[100];
 
-/* sixty of the game's songs of level 10, the first thirty HOT, and one added */
-static void table(ez2_songdb *db)
+/* sixty of the game's songs of level 10, and `added` of another level */
+static void table(ez2_songdb *db, int added, int level)
 {
     int i;
 
     memset(db, 0, sizeof *db);
     memset(g_songs, 0, sizeof g_songs);
-    for (i = 0; i < 61; i++) {
-        snprintf(g_songs[i].key, sizeof g_songs[i].key, i < 60 ? "song%d" : "added", i);
+    for (i = 0; i < 60 + added; i++) {
+        snprintf(g_songs[i].key, sizeof g_songs[i].key, i < 60 ? "song%d" : "bms%d", i);
         g_songs[i].steps[0].level = 6;
-        g_songs[i].steps[1].level = 10;
+        g_songs[i].steps[1].level = i < 60 ? 10 : level;
+        g_songs[i].bms = i >= 60;
         if (i < 60)
-            strcpy(g_keys[0][i], g_songs[i].key);
-        if (i < 30)
-            strcpy(g_keys[1][i], g_songs[i].key);
+            strcpy(g_keys[i], g_songs[i].key);
     }
     db->entries = g_songs;
-    db->count = 61;
-    db->groups[EZ2_SONGDB_CAT_ALL].keys = g_keys[0];
+    db->count = 60 + added;
+    db->groups[EZ2_SONGDB_CAT_ALL].keys = g_keys;
     db->groups[EZ2_SONGDB_CAT_ALL].count = 60;
-    db->groups[EZ2_SONGDB_CAT_HOT].keys = g_keys[1];
-    db->groups[EZ2_SONGDB_CAT_HOT].count = 30;
 }
 
 static void test_sum(void)
@@ -67,9 +64,8 @@ static void test_sum(void)
     ez2_skill_play p;
     ez2_songdb db;
     char key[EZ2_SONGDB_KEY + 1];
-    int i, most;
+    int i;
 
-    table(&db);
     ez2_skill_init(&b);
     check(ez2_skill_ach(100.0, 500, 500) == 10000 && ez2_skill_ach(90.0, 250, 500) == 8600 && ez2_skill_ach(0.0, 0, 0) == 0,
           "the achievement: nine tenths the rate, one the combo");
@@ -77,38 +73,53 @@ static void test_sum(void)
           "level x 10 x achievement, in tenths");
     check(!ez2_skill_points(99, 10000) && !ez2_skill_points(0, 10000), "a level that is no rating is worth nothing");
 
+    table(&db, 0, 0);
     ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
-    most = r.max;
-    check(!r.pts && !r.n && most == 50000, "nothing played, and the most the game's own songs can give");
-    for (i = 0; i < 60; i++) {
-        snprintf(key, sizeof key, "song%d", i);
+    check(!r.pts && !r.n && r.max == 25000 && r.of[0] == 25000 && !r.of[1], "nothing played, no BMS song: CLASSIC alone is asked for");
+    table(&db, 3, 8);
+    ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
+    check(r.max == 25000 + 3 * 800, "three BMS songs: what those can give");
+    table(&db, 30, 8);
+    ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
+    check(r.of[1] == 25 * 800, "thirty: the best 25");
+    table(&db, 30, 20);
+    ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
+    check(r.of[1] == r.of[0] && r.max == 50000, "harder ones than the game has ask for no more than CLASSIC does");
+
+    for (i = 0; i < 90; i++) {
+        snprintf(key, sizeof key, i < 60 ? "song%d" : "bms%d", i);
         p = play(key, 1, 5000 + 10 * i, 1);
         ez2_skill_put(&b, &p);
     }
     ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
-    check(r.n == 50 && r.hot == 25 && r.row[0].hot && strcmp(r.row[0].key, "song29") == 0 && strcmp(r.row[24].key, "song5") == 0 &&
-          !r.row[25].hot && strcmp(r.row[25].key, "song59") == 0, "the best 25 HOT ones and the best 25 others");
+    check(r.n == 50 && r.classic == 25 && r.row[0].classic && strcmp(r.row[0].key, "song59") == 0 && strcmp(r.row[24].key, "song35") == 0 &&
+          !r.row[25].classic && strcmp(r.row[25].key, "bms89") == 0 && strcmp(r.row[49].key, "bms65") == 0,
+          "the best 25 of CLASSIC and the best 25 of BMS");
+    check(r.pts == r.half[0] + r.half[1] && r.half[0] == 25 * 547 && r.half[1] > r.half[0], "...and what each is worth");
     i = r.pts;
-    p = play("song29", 0, 10000, 2);
+    p = play("song59", 0, 10000, 2);
     ez2_skill_put(&b, &p);
     ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
-    check(r.pts == i + 600 - 529 && r.n == 50, "a song counts once, by its best chart");
-    p = play("song29", 1, 3000, 1);
+    check(r.pts == i + 600 - 559 && r.n == 50, "a song counts once, by its best chart");
+    p = play("song59", 1, 3000, 1);
     check(!ez2_skill_put(&b, &p), "a worse play changes nothing");
 
-    p = play("added", 1, 10000, 5);
-    ez2_skill_put(&b, &p);
-    ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
-    check(r.pts > i && r.max == most && strcmp(r.row[25].key, "added") == 0, "an added song counts, and does not raise what is asked for a colour");
     i = r.pts;
-    g_songs[60].steps[1].level = 20;
+    g_songs[89].steps[1].level = 10;
     ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
-    check(r.pts == i + 1000 && r.row[25].ach == 10000, "rated anew: the same score, at its new level");
-    g_songs[60].steps[1].level = 99;
+    check(r.pts == i - 1178 + 1128 && strcmp(r.row[49].key, "bms64") == 0 && b.p[89].ach == 5890,
+          "rated anew: the same score is worth its new level, and another is of the best 25");
+    g_songs[89].steps[1].level = 99;
     ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
-    check(r.pts < i && b.n == 62, "not rated: it waits, its score kept");
-    p = play("added", 1, 4000, 6);
-    check(ez2_skill_put(&b, &p) && b.n == 62 && b.p[61].ach == 4000, "on a changed chart a lower play takes the old one's place");
+    check(r.pts == i - 1178 + 1128 && b.n == 91, "not rated: it waits, its score kept");
+    p = play("bms89", 1, 4000, 6);
+    check(ez2_skill_put(&b, &p) && b.n == 91 && b.p[89].ach == 4000, "on a changed chart a lower play takes the old one's place");
+    g_songs[59].bms = 0;
+    g_songs[60].bms = 0;                /* an omnimix one: the game's list does not have it */
+    g_songs[60].steps[1].level = 21;
+    ez2_skill_work_out(&b, EZ2_MODE_STREET, &db, &r);
+    check(r.of[0] == 25000 && r.row[0].classic && strcmp(r.row[0].key, "bms60") == 0,
+          "an added song of another EZ2 is CLASSIC, and asks nothing of who has not got it");
     ez2_skill_work_out(&b, EZ2_MODE_RUBY, &db, &r);
     check(!r.pts, "each mode has its own");
     ez2_skill_free(&b);
@@ -227,7 +238,7 @@ static void test_colours(void)
           strcmp(out, "{\"cmd\":\"rank\",\"mode\":\"StreetMix\",\"pts\":8190,\"tier\":1,\"pct\":0,\"next\":8190,\"plus\":25,\"rows\":50,\"hot\":20}\n") == 0,
           "a reader is told the rank");
     memset(&r, 0, sizeof r);
-    r.hot = 1; r.tier = 3; r.level = 15; r.ach = 9012; r.pts = 1351;
+    r.classic = 1; r.tier = 3; r.level = 15; r.ach = 9012; r.pts = 1351;
     check(ez2_card_msg_rank_row(out, sizeof out, 49, &r, "A \"quoted\" title") > 0 && strstr(out, "\"at\":49") && strstr(out, "\\\"quoted"),
           "...and a song of it");
     check(ez2_card_event_parse("{\"ev\":\"rank\",\"at\":8}", &e) && e.what == EZ2_CARD_RANK && e.at == 8 &&

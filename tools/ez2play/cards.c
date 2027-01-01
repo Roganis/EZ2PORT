@@ -78,7 +78,8 @@ typedef struct Side {
     int           looks;                /* SEARCH was pressed: their tab is there, whatever the strip */
     ez2_search    shown;                /* the search the song list has: SHOW took it from the card's */
     int           brought, brought_from;        /* the last song is in it; what it was before, */
-    int           brought_song;         /* and what the song is worth by itself */
+    int           brought_song;         /* and what the song is worth by itself: */
+    ez2_skill_row brought_row;          /* the play */
     char          new_secret[EZ2_TOTP_SECRET + 1];      /* a phone code being set up, "" = none */
     char          new_code[7];          /* typed for it, by a clock that seems to be wrong, */
     int           new_skew;             /* by so much: the next one must say the same */
@@ -419,7 +420,7 @@ static void rank_say(const Side *s, ez2_mode m, int pts, int max, int plus, cons
 {
     char line[EZ2_CARD_LINE + 1];
 
-    send(s, ez2_card_msg_rank(line, sizeof line, m, pts, max, plus, r ? r->n : 0, r ? r->hot : 0), line);
+    send(s, ez2_card_msg_rank(line, sizeof line, m, pts, max, plus, r ? r->n : 0, r ? r->classic : 0), line);
 }
 
 /* As it was last worked out; the songs come with the first song select. */
@@ -1186,6 +1187,13 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
             const ez2_song_entry *e = ez2_songdb_find(db, song);
 
             s->brought_song = e ? ez2_skill_points(e->steps[p.tier].level, p.ach) : 0;
+            memset(&s->brought_row, 0, sizeof s->brought_row);
+            snprintf(s->brought_row.key, sizeof s->brought_row.key, "%s", p.key);
+            s->brought_row.tier    = p.tier;
+            s->brought_row.level   = e ? e->steps[p.tier].level : 0;
+            s->brought_row.ach     = p.ach;
+            s->brought_row.pts     = s->brought_song;
+            s->brought_row.classic = e && !e->bms;
         }
         ezLogf("rank: %s, %d.%02d%% - %d.%d points (+%d.%d)\n", song, p.ach / 100, p.ach % 100,
                s->rank.pts / 10, s->rank.pts % 10, (s->rank.pts - was) / 10, (s->rank.pts - was) % 10);
@@ -1215,6 +1223,16 @@ int cards_rank_brought(int p, int *song, int *was, int *now, int *max)
     if (now) *now = s->rank.pts;
     if (max) *max = s->rank.max;
     return 1;
+}
+
+const ez2_skill_rank *cards_rank_of(int p, ez2_skill_row *play)
+{
+    const Side *s = player(p);
+
+    if (!s || !s->brought)
+        return 0;
+    *play = s->brought_row;
+    return &s->rank;
 }
 
 /* Four songs of it, when the reader asks: it asks again for the next. */

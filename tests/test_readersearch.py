@@ -154,7 +154,7 @@ def main():
     check(len(n) >= 7 and n[0] > 100 and all(a >= b for a, b in zip(n[:6], n[1:6])) and n[1] < n[0] and n[-1] == n[0],
           "each change has its count, and clearing them has all again", r.heard)
     said = r.heard[-2][1]
-    check(said == {"LEVEL": "LV 15 AND UP", "BPM": "150 - 180", "FROM": "HOT", "TITLE": "A", "PLAYS": "NOT CLEARED"}, "...and says what it is", said)
+    check(said == {"LEVEL": "LV 15 AND UP", "BPM": "150 - 180", "FROM": "CLASSIC", "TITLE": "A", "PLAYS": "NOT CLEARED"}, "...and says what it is", said)
     check([t[:3] for t in tabs[1:]] == [("AA", 1, "delight")] and tabs[0][0] == "HOT", "the song list is not moved by any of it", tabs)
 
     for name, what in (("open", "SEARCH pressed goes to the player's tab, once"), ("openfull", "...and makes it, with the game's own tabs")):
@@ -178,7 +178,7 @@ def main():
     tabs, (r,), out = got["added"]
     n = [h[0] for h in r.heard][-4:]
     check(n[1] == n[0] + 1 and r.heard[-1][1]["BPM"] == "220 - 230", "an added song is found once its chart's tempo is read", r.heard)
-    check([h[1]["FROM"] for h in r.heard[-3:]] == ["ANY", "HOT", "OTHERS"] and n[2] + n[3] == n[1] and n[3] > 0,
+    check([h[1]["FROM"] for h in r.heard[-3:]] == ["ANY", "CLASSIC", "BMS"] and n[2] + n[3] == n[1] and n[3] > 0,
           "the rank's two groups are all there is between them", r.heard)
     tabs, (r1, r2), out = got["two"]
     check([t[:2] for t in tabs[1:]] == [("BB", found), ("AA", 1)] and r1.count > r2.count, "player 2's search is theirs alone", (tabs, out[-800:]))

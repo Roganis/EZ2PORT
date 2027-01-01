@@ -96,6 +96,7 @@ def main():
         check(got[name][0][1:] == screens, "%s: %s" % (name, " - ".join(screens)), (got[name][0], got[name][3][-500:]))
     songs = got["loop"][1]
     check(len(songs) == 2 and songs[0] != songs[1], "the second song is another", songs)
+    check("two players: 7 lanes each" in got["loop"][3], "both sides play it", got["loop"][3][-500:])
     silent = [bool(re.search(r"^demo: .*silent", got[n][3], re.M)) for n in ("loop", "free", "coins")]
     check(silent == [False, False, True], "it is heard when the title's song is", silent)
     check(not any(g[2] for g in got.values()), "a reader hears of no song", [g[2] for g in got.values()])

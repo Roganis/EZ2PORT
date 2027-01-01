@@ -19,7 +19,7 @@ static game_opts_t opts;static vector<function<void()>>later;static string calls
 static int rowid(int i){return i<2?i:i-1;}
 // the game's side of the search, near enough: what it says of each row
 static struct{int r[2][2]={{0,20},{0,24}},v[3]={0,0,0};}fs;static int fmode=436;
-static void find_row(int i){static const char*L[]={"LEVEL","BPM","FROM","TITLE","PLAYS"},*V[3][5]={{"ANY","HOT","OTHERS","ANY","HOT"},{"ANY","A","B","C","0-9, OTHER"},{"ANY","NOT CLEARED","CLEARED","BELOW S","RANK S4"}};
+static void find_row(int i){static const char*L[]={"LEVEL","BPM","FROM","TITLE","PLAYS"},*V[3][5]={{"ANY","CLASSIC","BMS","ANY","CLASSIC"},{"ANY","A","B","C","0-9, OTHER"},{"ANY","NOT CLEARED","CLEARED","BELOW S","RANK S4"}};
  UiSearchRow r={"","",0,0,0};snprintf(r.label,sizeof r.label,"%s",L[i]);if(i<2){r.lo=fs.r[i][0];r.hi=fs.r[i][1];r.max=i?24:20;int a=i?60+r.lo*10:r.lo+1,b=i?60+r.hi*10:r.hi+1;if(!r.lo&&r.hi==r.max)strcpy(r.text,"ANY");else snprintf(r.text,sizeof r.text,i?"%d - %d":"LV %d - %d",a,b);}else snprintf(r.text,sizeof r.text,"%s",V[i-2][fs.v[i-2]]);ui_search_row(i,r);}
 static void find_say(int w,int a,int b){if(w<2){fs.r[w][0]=a;fs.r[w][1]=b;}else if(w<5)fs.v[w-2]=(fs.v[w-2]+a+5)%5;else if(w==6)fs={};for(int i=0;i<5;i++)if(w>4||w==i)find_row(i);
  int any=fs.r[0][0]||fs.r[0][1]<20||fs.r[1][0]||fs.r[1][1]<24||fs.v[0]||fs.v[1]||fs.v[2];ui_search(fmode<0?-1:any?(fs.v[1]==4?0:42):fmode,any);}

@@ -214,6 +214,7 @@ int run_result(const PlayResult *r, const char *player,
      * `f2c48 >= 0x9e` and either a press or `f2c48 >= 0x258`; case 4 leaves
      * for the fade at `f2c48 >= 0x1e0`, or on a press past 0x3c. */
     int battle_from = -1;
+    int held = 0;               /* ticks the ADVANCED page kept the screen from going on */
     int up_from = -1, go;       /* the port's own: a new rank colour has a banner after it */
     const char *fsml = duo ? "Battle\\SmlFnt_"
                      : r->id.mode == EZ2_MODE_CV2 ? "CV2\\Font\\CN_"
@@ -803,6 +804,7 @@ int run_result(const PlayResult *r, const char *player,
     }
 
     rankbar_open(g_spec, duo);
+    advanced_open(g_spec, msc && menu_scene_is_skin(msc) ? 0 : r);
     fade_reset(&fd);
     fd.in_frames = 26;     /* phase 0: f2c44 += 10 to 0xff */
     fd.out_frames = 26;    /* phase 7: f2c44 -= 10 to 1 */
@@ -856,6 +858,8 @@ int run_result(const PlayResult *r, const char *player,
             if (sting) ezSoundFree(sting);
             if (snd_bonus) { ezSoundStop(snd_bonus); ezSoundFree(snd_bonus); }
             if (snd_next) { ezSoundStop(snd_next); ezSoundFree(snd_next); }
+            rankbar_close();
+            advanced_close();
             return 1;
         }
 
@@ -956,6 +960,8 @@ int run_result(const PlayResult *r, const char *player,
                 ez2_bga_clip_draw(bgclip, frames % ez2_bga_clip_period(bgclip));
             ezPopAnchor();
         }   /* the backdrop, unless the theme's scene drew */
+        if (advanced_on())
+            goto result_turned;
         if (panel && ez2_bga_clip_frames(panel) > 0) {
             int n = ez2_bga_clip_frames(panel);
             ez2_bga_clip_draw(panel, frames < n ? frames : n - 1);
@@ -1045,6 +1051,8 @@ int run_result(const PlayResult *r, const char *player,
             int n = ez2_bga_clip_frames(allcombo2);
             ez2_bga_clip_draw(allcombo2, frames % n);
         }
+result_turned:
+        advanced_draw(battle_from >= 0 || up_from >= 0 || fd.leave_at >= 0 ? 0 : frames - 0x9e);
         /* THE WINNER BANNER, from phase 4 on and over everything but the
          * option strip and the stage plate (its voice is above). */
         if (banner && battle_from >= 0 && ez2_bga_clip_frames(banner) > 0) {
@@ -1121,6 +1129,11 @@ result_skinned:
                           ch == EZ_IN_KEY5 || ch == EZ_IN_P2_KEY1 ||
                           ch == EZ_IN_P2_KEY3 || ch == EZ_IN_P2_KEY5;
 
+            /* THE PORT'S OWN: a black key, which had no use here, turns the
+             * panel over (advanced.c) and back. */
+            if (ev[i].down && (ch == EZ_IN_KEY2 || ch == EZ_IN_KEY4 || ch == EZ_IN_P2_KEY2 || ch == EZ_IN_P2_KEY4) &&
+                frames >= 0x9e && battle_from < 0 && up_from < 0 && fd.leave_at < 0)
+                advanced_turn(!advanced_on());
             if (!ev[i].down || !confirm)
                 continue;
             /* TWO PLAYERS GO THROUGH THE BANNER, not straight to the fade.
@@ -1138,20 +1151,26 @@ result_skinned:
             } else if (frames >= 0x9e && (!duo || frames - battle_from >= 0x3c))
                 go = 1;
         }
+        if (advanced_on() && held < ADVANCED_HOLD)
+            held++;
         if (up_from >= 0) {
             if (frames - up_from >= RANKUP_TICKS)
                 go = 1;
         } else if (duo) {
             if (battle_from < 0) {
-                if (frames >= 0x258)
+                if (frames - held >= 0x258)
                     battle_from = frames;
             } else if (frames - battle_from >= 0x1e0)
                 go = 1;
-        } else if (frames >= result_ticks)
+        } else if (frames - held >= result_ticks)
             go = 1;
+        if (battle_from >= 0 || up_from >= 0)
+            advanced_turn(0);
         if (go && fd.leave_at < 0) {
-            if (up_from < 0 && rankbar_up() && !(msc && menu_scene_is_skin(msc)))
+            if (up_from < 0 && rankbar_up() && !(msc && menu_scene_is_skin(msc))) {
                 up_from = frames;
+                advanced_turn(0);
+            }
             else {
                 fade_leave(&fd, frames);
                 next_pending = 1;
@@ -1182,6 +1201,7 @@ result_skinned:
     ez2_bga_clip_free(songrank);
     ez2_bga_clip_free(effstrip);
     rankbar_close();
+    advanced_close();
     if (grad) ezTextureFree(grad);
     if (bgm) { ezSoundStop(bgm); ezSoundFree(bgm); }
     if (sting) ezSoundFree(sting);

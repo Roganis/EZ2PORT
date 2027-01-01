@@ -159,7 +159,7 @@ def main():
             f.write("[Port]\nCreditCoins = 0\nUpdateCheck = off\nCardReader = %s, %s\n" % (readers[0].path, readers[1].path))
         with open(os.path.join(d, "run.osc"), "w") as f:
             f.write("screen play\n" + "".join("at %d\npress p1k1 3\n" % frame(i) + ("press p2k2 3\n" if i < 10 else "")
-                                             for i in range(2, 12)) + "screen result\nat 60\nquit\n")
+                                             for i in range(2, 12)) + "screen result\nat 170\npress p2k2 3\nwait 20\npress p1k1 3\nwait 20\nquit\n")
         try:
             out += subprocess.run([ez2play, "--root", game, "--exe", exe, "--songs", two, "--select", "--mode", "StreetMix", "--no-bga",
                                    "--song", os.path.basename(song_in(two)), "--players", "2", "--p2-tier", "hd"],
@@ -230,6 +230,9 @@ def main():
     check([[(p[2], p[1]) for p in k] for k in kept2] == [[("0", "StreetMix")], [("1", "StreetMix")]] and
           int(kept2[0][0][3]) > int(kept2[1][0][3]) > 0 and kept2[0][0][4] != kept2[1][0][4] and all(q and q[0]["plus"] > 0 for q in ranks2),
           "two players, two difficulties: each has their own", (kept2, ranks2, out[-900:]))
+    page = re.findall(r"^advanced: (\w+), (\d+) steps of gauge, (\d+) and (\d+) presses", out, re.M)
+    check([q[0] for q in page] == ["on", "off"] and int(page[0][1]) > 200 and page[0][2:] == ("10", "8"),
+          "a black key turns the result over, with every press in it, and a white one goes on", page or out[-900:])
     tabs, found, kept3, out = looked.result()
     check(tabs[-2:] == [("AA", "3", "5"), ("AA", "2", "7")] and "\ngrade " in kept3,
           "a song that was to be cleared and is, is out of the search, and the next one in its place", (tabs, found, kept3, out[-1200:]))

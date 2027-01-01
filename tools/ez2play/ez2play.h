@@ -270,6 +270,19 @@ typedef struct {
     int         demo;           /* demo.c: so many seconds of it, for nobody; 0 = a game */
 } PlayOpts;
 
+/* What the result's ADVANCED page is drawn from (advanced.c): the gauge over the song,
+ * and how far from its note each press was. */
+#define TRACE_GAUGE 240                 /* steps of the song */
+#define TRACE_MS    2                   /* of a bin */
+#define TRACE_SIDE  100                 /* bins early, and as many late, about the one on time */
+typedef struct {
+    unsigned char  gauge[EZ2_PLAYERS][TRACE_GAUGE];     /* in halves of a percent */
+    int            gauge_n;             /* the steps there are: a song that was cut short has fewer */
+    unsigned short hit[EZ2_PLAYERS][2 * TRACE_SIDE + 1][5];     /* ...of each judgement */
+    long           early[EZ2_PLAYERS], late[EZ2_PLAYERS];
+    double         sum[EZ2_PLAYERS];    /* ms; late is above nought */
+} PlayTrace;
+
 typedef struct {
     ez2_score    sc;
     ez2_chart_id id;
@@ -308,6 +321,7 @@ typedef struct {
     int          note_speed, note_speed2;   /* their green numbers, for the card (ez2/playeropts.h) */
     int          bass, treble;              /* the boosts as it ended, for the card too */
     int          demo_out;                  /* a demo: DEMO_*, what ended it */
+    PlayTrace    trace;
 } PlayResult;
 /* The window cache. Sized for the NAME RAIL, which is the widest reader:
  * m438d30 admits fifteen slots, and on a list under 30 songs those slots
@@ -1008,6 +1022,9 @@ void cards_rank_play(const char *mode_name, const char *exe, const ez2_songdb *d
 /* The last song and player `p`'s rank, in tenths of a point (any may be null): what
  * the play is worth by itself, and the rank before and after it. 0 = it is in none. */
 int  cards_rank_brought(int p, int *song, int *was, int *now, int *max);
+struct ez2_skill_row;
+/* The card's rank with that song in it, and the play; 0 when it is in none. */
+const struct ez2_skill_rank *cards_rank_of(int p, struct ez2_skill_row *play);
 /* The scores on a song that who is signed in looks at, each on the chart they have chosen;
  * 0 = nobody is. `of`: 1P's and 2P's. */
 int  cards_scores(ez2_mode m, const char *song, const ScoreChart of[EZ2_PLAYERS], ScoreRow *out);
@@ -1187,7 +1204,18 @@ void rankbar_draw(int frames, int duo);
 int  rankbar_up(void);                  /* a new colour: its banner is due */
 void rankbar_draw_up(int n, int duo, int on);
 void rankbar_close(void);
+
+/* The result's ADVANCED page (advanced.c). `r` is its until the close. */
+#define ADVANCED_HOLD (60 * 60)         /* the screen waits for its reader so long, at most */
+void advanced_open(const struct ez2_screen_spec *spec, const PlayResult *r);
+void advanced_turn(int on);
+int  advanced_on(void);
+void advanced_draw(int since);          /* `since`: frames a black key has been listened to */
+void advanced_close(void);
 EzTexture *rankbar_lettering(const unsigned char *rgb, int w, int h, int *right);
+/* "+432.1" in the game's digits, with `align` halves of its width left of `x`; additive. */
+void       rankbar_number(EzTexture *const digit[10], const char *s, int align, float x, float y, unsigned rgb);
+unsigned   rankbar_colour(int tier, int frames);        /* the card rank's */
 unsigned   rankbar_lit(unsigned rgb, float a);
 /* A chart's tempo in the song select (bpmbar.c): every frame, `path` "" for none;
  * `show` 1 is all of it, 0 or less none. */

@@ -79,6 +79,7 @@ typedef struct ez2_song_entry {
     char           key[EZ2_SONGDB_KEY + 1];
     char           name[EZ2_SONGDB_NAME + 1];
     int            kind;
+    int            bms;        /* an added song, and not one of another EZ2 (usersongs.c) */
     ez2_song_level steps[EZ2_SONGDB_STEPS];
 } ez2_song_entry;
 

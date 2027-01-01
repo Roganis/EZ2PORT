@@ -71,7 +71,7 @@ In `ez2port/settings.ini`, set `CardReader = auto`, or the port's name. On Linux
 1. Tap a card, choose CREATE PROFILE, then give it a name and a 4-digit PIN.
 2. Next time, tap it and enter the PIN.
 3. OPTIONS has the player's options. COVER, COMBO has the lane cover, the lift, and how much of the combo and the judgement is seen.
-4. SEARCH moves the song list to your own tab, and finds songs by level, BPM, group (HOT or the others, as the rank has them), first letter, and what you have cleared. SHOW puts them in that tab.
+4. SEARCH moves the song list to your own tab, and finds songs by level, BPM, group (CLASSIC or BMS, as the rank has them), first letter, and what you have cleared. SHOW puts them in that tab.
 5. CARDS adds another card or a phone to your profile, four at most: all open it, with the same PIN. REMOVE gives up those you added; the first one stays. A card that has a profile of its own cannot be added.
 6. PHONE CODE, in CARDS, is a way in with nothing to tap: scan the picture with any authenticator app, press SCANNED and type the six digits the app shows. From then on, press PHONE CODE on the waiting screen and type the digits of the moment: they say who you are, with no PIN. Somebody with no card at all starts there too, with NEW PLAYER.
 7. RIVALS has the other players of your game, by name. Tap up to three: in the song list, FX4 then has their best scores and letters beside yours and the machine's. Tap one again to leave them out.

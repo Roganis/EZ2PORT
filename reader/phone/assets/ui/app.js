@@ -363,7 +363,7 @@ function person(id, mode) {
       el('div.note', { style: 'padding-right:16px' }, !o.pts ? W('norank') : o.next ? W('topoints', pts(o.next)) : W('top')),
       won + lost ? el('div.note', { style: 'padding-top:12px' }, W('versus').replace('%a', won).replace('%b', lost)) : null,
       p.rivals.length ? [head(W('rivals')), el('div.chips', { style: 'padding-top:4px' }, p.rivals.map(r => el('button', { onclick: () => go('player', r.id, m) }, r.name)))] : null,
-      fold(W('hot'), (o.rows || []).slice(0, o.hot), worth), fold(W('others'), (o.rows || []).slice(o.hot), worth),
+      fold(W('classic'), (o.rows || []).slice(0, o.hot), worth), fold(W('bms'), (o.rows || []).slice(o.hot), worth),
       fold(W('recent'), o.recent.map(song_), x => songRow(x, m, null)), fold(W('plays'), plays, play),
       plays.length ? null : empty(W('noplays')));
   };
@@ -383,7 +383,7 @@ function link() {
       say.className = 'nfc read';
       at.value = phone.host || '';
     } catch (e) {
-      if (link.say === say) say.textContent = W('lost');
+      if (link.say === say) say.textContent = why();
     }
   };
   link.say = say;
@@ -413,6 +413,9 @@ function tabs(now) {
   }));
 }
 
+/* Why there is no game: a VPN takes what is meant for the next room out to the internet. */
+function why() { return W(window.Phone && Phone.vpn() ? 'vpn' : 'lost'); }
+
 function open_() {
   const [what, ...args] = (location.hash.slice(1) || 'card').split('/').map(decodeURIComponent);
   const name = PAGE[what] ? what : 'card', top = UNDER[name] || name;
@@ -432,7 +435,7 @@ function open_() {
         next = await look();
       } catch (e) {
         if (mine_ !== turn) return;
-        if (name !== 'card' && name !== 'link') show(empty(W('lost')), el('div.acts', null, el('button.act', { onclick: () => go('link') }, W('link'))));
+        if (name !== 'card' && name !== 'link') show(el('div.empty', { id: 'lost' }, why()), el('div.acts', null, el('button.act', { onclick: () => go('link') }, W('link'))));
         if (window.Phone) Phone.find();
         if (name !== 'link') timer = setTimeout(back, 3000);
         return;
@@ -449,6 +452,7 @@ function open_() {
       }
     } catch (e) {
       if (window.Phone) Phone.find();
+      if (mine_ === turn && $('lost')) $('lost').textContent = why();
     }
     if (mine_ === turn) timer = setTimeout(back, 3000);
   };

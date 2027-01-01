@@ -5,7 +5,7 @@
  *
  * THE PORT'S OWN: the cabinet only loops its title. After a minute of it with
  * nobody there, one of the game's own easy 5K Standard songs, drawn at random,
- * plays by itself for half a minute, and the title is back. A START, a coin, a
+ * plays by itself for half a minute, on both sides, and the title is back. A START, a coin, a
  * card or TEST ends it at once, and a START is not asked for twice: the title
  * takes it as its own.
  *
@@ -15,6 +15,7 @@
 
 #define EASY      5                     /* the table's level: 124 songs of the game's 436 */
 #define DEMO_MODE "StreetMix"
+#define BELOW_METER 50.0f               /* the prompt's own place has the battle's meter */
 
 static struct {
     int            read;                /* the table was asked for */
@@ -84,9 +85,12 @@ void demo_draw(int tick)
     const int press = ez2_credit_enough(&g_credit) || !D.coin;
     ez2_bga_clip *c = press ? D.press : D.coin;
 
-    if (c && ez2_bga_clip_frames(c) > 0)
+    if (c && ez2_bga_clip_frames(c) > 0) {
+        ezPushShiftY(BELOW_METER);
         ez2_bga_clip_draw_faded(c, tick % ez2_bga_clip_period(c),
                                 press ? 0.65f + 0.35f * cosf((float)(tick % 100) * (6.2831853f / 100.0f)) : 1.0f);
+        ezPopAnchor();
+    }
 }
 
 static ez2_bga_clip *prompt(const char *root, const char *ref)
@@ -139,15 +143,15 @@ int run_demo(const char *root, const char *exe, int bga, const char *shot)
     o.rank_key = D.db.entries[i].key;
     o.mode_name = DEMO_MODE;
     o.table_level = ch[0].level;
-    o.players = 1;
+    o.players = 2;                      /* so whoever comes by sees that two can play (the owner) */
     o.bga = bga;
     o.auto_play = 1;
     o.frame_limit = -1;
     o.gauge_in = -1.0f;
     o.catch_skin = o.catch_player = -1;
     ez2_player_opts_defaults(&o.opts[0]);
-    ez2_player_opts_unset(&o.opts[1]);
     o.opts[0].note_speed = 400;
+    o.opts[1] = o.opts[0];
     o.round = 1;                        /* the first stage's "set your speed" is for a player */
     o.demo = D.play_s;
 

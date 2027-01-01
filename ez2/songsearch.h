@@ -29,7 +29,7 @@ typedef struct ez2_search {
     int  range[2][2];           /* LEVEL and BPM: the first and the last place, 0..max */
     int  title;                 /* 0 = any, 1..26 = A..Z, 27 = the others */
     int  plays;                 /* 0 = any; the rest: songsearch.c */
-    int  from;                  /* 0 = any, 1 = HOT, 2 = the others: the two kinds of the rank (skill.h) */
+    int  from;                  /* 0 = any, 1 = CLASSIC, 2 = BMS: the two kinds of the rank (skill.h) */
 } ez2_search;
 
 void ez2_search_clear(ez2_search *s);

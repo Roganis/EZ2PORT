@@ -17,7 +17,6 @@ static void check(int cond, const char *what)
 }
 
 static ez2_song_entry g_e[6];
-static char g_hot[3][EZ2_SONGDB_KEY + 1];
 
 static void song(int i, const char *key, const char *name, int nm, int hd, int shd, int ex, float bpm)
 {
@@ -78,8 +77,7 @@ int main(void)
     song(3, "delta", "", 12, 14, 0, 0, 320.0f);
     song(4, "echo", "'97", 4, 0, 99, 0, 0.0f);          /* added: its row has no tempo */
     song(5, "fox", "", 0, 8, 0, 0, 150.0f);             /* no NM: in no tab */
-    strcpy(g_hot[0], "COBRA"), strcpy(g_hot[1], "nobody"), strcpy(g_hot[2], "beta");
-    db.groups[EZ2_SONGDB_CAT_HOT].count = 3, db.groups[EZ2_SONGDB_CAT_HOT].keys = g_hot;
+    g_e[0].bms = g_e[3].bms = g_e[4].bms = 1;
     memset(&in, 0, sizeof in);
     in.db = &db, in.mode = EZ2_MODE_STREET, in.bpm = bpm, in.title = title;
 
@@ -110,9 +108,9 @@ int main(void)
 
     ez2_search_clear(&s);
     ez2_search_step(&s, EZ2_SEARCH_FROM, 1);
-    check(strcmp(found(&s, &in), "bc") == 0 && says(&s, 2, "HOT"), "the rank's HOT songs, whatever case the list has them in");
+    check(strcmp(found(&s, &in), "bc") == 0 && says(&s, 2, "CLASSIC"), "the rank's CLASSIC songs");
     ez2_search_step(&s, EZ2_SEARCH_FROM, 1);
-    check(strcmp(found(&s, &in), "ead") == 0 && says(&s, 2, "OTHERS"), "...and its others, the added ones with them");
+    check(strcmp(found(&s, &in), "ead") == 0 && says(&s, 2, "BMS"), "...and its BMS ones");
     ez2_search_print(&s, line, sizeof line);
     check(ez2_search_parse(&t, line) && ez2_search_same(&s, &t), "the file's line is read back");
     ez2_search_step(&s, EZ2_SEARCH_FROM, 1);

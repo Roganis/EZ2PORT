@@ -680,13 +680,13 @@ size_t ez2_card_msg_result(char *out, size_t n, const char *song, long score,
         e, score, grade, place));
 }
 
-size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int hot)
+size_t ez2_card_msg_rank(char *out, size_t n, ez2_mode m, int pts, int max, int plus, int rows, int classic)
 {
     int pct, next, tier = ez2_skill_tier(pts, max, &pct, &next);
 
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"rank\",\"mode\":\"%s\",\"pts\":%d,\"tier\":%d,\"pct\":%d,"
                                               "\"next\":%d,\"plus\":%d,\"rows\":%d,\"hot\":%d}\n",
-                                      ez2_mode_name(m), pts, tier, pct, next, plus, rows, hot));
+                                      ez2_mode_name(m), pts, tier, pct, next, plus, rows, classic));
 }
 
 size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r, const char *title)
@@ -696,7 +696,7 @@ size_t ez2_card_msg_rank_row(char *out, size_t n, int at, const ez2_skill_row *r
     ez2_plugin_json_escape(e, sizeof e, title);
     return line_done(out, n, snprintf(out, n, "{\"cmd\":\"rankrow\",\"at\":%d,\"hot\":%d,\"song\":\"%s\",\"t\":%d,"
                                               "\"lv\":%d,\"ach\":%d,\"pts\":%d}\n",
-                                      at, r->hot, e, r->tier, r->level, r->ach, r->pts));
+                                      at, r->classic, e, r->tier, r->level, r->ach, r->pts));
 }
 
 size_t ez2_card_msg_search(char *out, size_t n, int found, int any)

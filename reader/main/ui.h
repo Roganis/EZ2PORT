@@ -10,9 +10,9 @@ struct UiOption { const char *label, *value; bool lo, hi, page; };   /* page: th
 struct UiCover { int on, skin, at; };                    /* shown, its design, percent of the lanes */
 
 /* What a player's best songs are worth in a mode, as the game works it out; points in tenths. */
-struct UiRank { char mode[16]; int pts, tier, pct, next, plus, rows, hot; };     /* tier 0..10; the way to the next in percent and points; what the last song brought; its songs, and how many of them are HOT */
+struct UiRank { char mode[16]; int pts, tier, pct, next, plus, rows, hot; };     /* tier 0..10; the way to the next in percent and points; what the last song brought; its songs, and how many of them are CLASSIC ("hot" on the wire, as they were first called) */
 struct UiRankRow { char song[32]; int hot, diff, level, ach, pts; };        /* ach 0..10000 */
-#define RANK_ROWS 50                                     /* the HOT songs first */
+#define RANK_ROWS 50                                     /* the CLASSIC songs first */
 
 /* The search page: two ranges and three rows that are stepped. What they are and what
  * they say is the game's; a range's two ends are places from 0 to `max`. */

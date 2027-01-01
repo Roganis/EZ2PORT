@@ -679,6 +679,7 @@ int ez2_usersongs_merge(ez2_songdb *db, const char *mode_name)
         snprintf(e->name, sizeof e->name, "%s", si->title);
         if (si->version)
             e->kind = si->version - 1;
+        e->bms = !si->version;
         for (i = 0; i < si->nchart; i++)
             if (ez2_ci_equal(si->charts[i].mode, mode_name) &&
                 si->charts[i].tier >= 0 && si->charts[i].tier < EZ2_SONGDB_STEPS)

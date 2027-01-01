@@ -627,7 +627,7 @@ static void player(ez2_phoneapi *a, Out *o, const Player *p, int m)
 
             ez2_skill_work_out(&p->book, (ez2_mode)m, db, r);
             tier = ez2_skill_tier(r->pts, r->max, &pct, &next);
-            put(o, ",\"pts\":%d,\"tier\":%d,\"pct\":%d,\"next\":%d,\"hot\":%d,\"rows\":[", r->pts, tier, pct, next, r->hot);
+            put(o, ",\"pts\":%d,\"tier\":%d,\"pct\":%d,\"next\":%d,\"hot\":%d,\"rows\":[", r->pts, tier, pct, next, r->classic);
             for (i = 0; i < r->n; i++) {
                 put_n(o, i ? ",{\"key\":" : "{\"key\":", i ? 8 : 7);
                 put_s(o, r->row[i].key);

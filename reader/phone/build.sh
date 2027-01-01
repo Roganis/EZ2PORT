@@ -14,7 +14,7 @@ if [ ! -f "$key" ]; then
     chmod 600 "$key"
 fi
 "$b/aapt2" compile --dir res -o "$t/res.zip"
-"$b/aapt2" link -o "$t/app.apk" -I "$jar" --manifest AndroidManifest.xml --java "$t/gen" --min-sdk-version 24 --target-sdk-version 35 -A assets --version-code 3 --version-name 3 "$t/res.zip"
+"$b/aapt2" link -o "$t/app.apk" -I "$jar" --manifest AndroidManifest.xml --java "$t/gen" --min-sdk-version 24 --target-sdk-version 35 -A assets --version-code 5 --version-name 5 "$t/res.zip"
 javac -Xlint:all,-options --release 11 -cp "$jar" -d "$t/classes" $(find src "$t/gen" -name '*.java')
 "$b/d8" --release --min-api 24 --lib "$jar" --output "$t/dex" $(find "$t/classes" -name '*.class')
 (cd "$t/dex" && python3 -c "import zipfile; zipfile.ZipFile('$t/app.apk', 'a', zipfile.ZIP_DEFLATED).write('classes.dex')")

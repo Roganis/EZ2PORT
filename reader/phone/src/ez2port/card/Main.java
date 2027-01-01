@@ -12,6 +12,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.nfc.NfcAdapter;
 import android.nfc.cardemulation.CardEmulation;
@@ -162,6 +164,14 @@ public final class Main extends Activity {
 
         @JavascriptInterface
         public void settings() { runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_NFC_SETTINGS))); }
+
+        /** Whether this app's own traffic goes through a VPN: one that leaves the app out does not count. */
+        @JavascriptInterface
+        public boolean vpn() {
+            ConnectivityManager c = getSystemService(ConnectivityManager.class);
+            NetworkCapabilities n = c == null ? null : c.getNetworkCapabilities(c.getActiveNetwork());
+            return n != null && n.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
+        }
 
         /** The game's address as typed; nothing = forget it. */
         @JavascriptInterface
