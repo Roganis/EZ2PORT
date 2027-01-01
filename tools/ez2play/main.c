@@ -1235,6 +1235,8 @@ tables_done:
         if (reader || fake_card || (plugin_cmd && plugin_cmd[0]))
             cards_open(root, fake_card);
     }
+    if (!export_arg)
+        phones_open(root, exe);
     if (ezPluginRunning()) {
         char line[512];
 
@@ -2201,6 +2203,8 @@ tables_done:
                     flow_overlay_begin(root, smode, ez2_session_stage(&sess), "play");
                     played = play_chart(&o, &res) == 0;
                     if (played && res.played) {
+                        if (!o.auto_play)
+                            phones_result(&res);
                         cards_stage(smode, &st, &res,
                                     have_courses ? 0 : page.entries[st.cursor].key);
                         if (have_db && !have_courses && !o.auto_play)

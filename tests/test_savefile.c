@@ -19,6 +19,7 @@
 #include <string.h>
 
 #ifdef _WIN32
+#include <windows.h>
 #include <direct.h>
 #include <process.h>
 #define MKDIR(p) _mkdir(p)
@@ -59,6 +60,15 @@ static int exists(const char *path)
         fclose(f);
     return f != 0;
 }
+
+#ifdef _WIN32
+static DWORD WINAPI let_go(void *f)
+{
+    Sleep(40);
+    fclose((FILE *)f);
+    return 0;
+}
+#endif
 
 int main(void)
 {
@@ -137,6 +147,18 @@ int main(void)
             check(stat(path, &st) == 0 && (st.st_mode & 0777) == 0600, "and keeps its mode");
             remove(link);
         }
+    }
+#endif
+#ifdef _WIN32
+    /* ez2phones reading the file as it is saved */
+    {
+        HANDLE t;
+
+        f = fopen(path, "rb");
+        t = f ? CreateThread(0, 0, let_go, f, 0, 0) : 0;
+        check(t && ez2_savefile_write(path, "late", 4) && holds(path, "late"),
+              "a file somebody is reading is written as soon as they are done");
+        if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); }
     }
 #endif
     remove(path);

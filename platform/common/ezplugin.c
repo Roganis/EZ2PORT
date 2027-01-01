@@ -51,8 +51,8 @@
  * has no line's end yet stays here, and what a line may do is its caller's to
  * decide - the only one is tools/ez2play/cards.c, a player's card.
  *
- * Two may run: the operator's `--plugin`, and the card reader's program
- * (CardReader in settings.ini). Each hears everything and may answer. */
+ * Four may run: the operator's `--plugin`, the card readers' program twice
+ * (CardReader in settings.ini) and the phones' (Phones). Each may answer. */
 #define PROGRAMS EZ_PLUGINS
 #define LINES 64                     /* more than a card and a song's speeds are */
 typedef struct Program {
@@ -173,7 +173,7 @@ int ezPluginStartArgs(const char *const *argv)
         memset(p, 0, sizeof *p);
         return 0;
     }
-    return 1;
+    return (int)(p - g_prog) + 1;
 }
 
 int ezPluginStart(const char *command)

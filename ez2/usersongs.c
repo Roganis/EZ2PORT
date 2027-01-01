@@ -250,6 +250,7 @@ static struct {
     double         all_ms;       /* ...and to have asked every song */
     int            fresh;        /* songs it read from the disk */
     char           index[2048];  /* the file, "" for none */
+    int            others;       /* ...which is another program's, and not written */
 } g_scan;
 
 /* Times for the log, by whichever thread looked. */
@@ -320,7 +321,7 @@ static int scan_thread(void *arg)
         scan_took(first, ez2_now_ms() - t0, a + b);
         if (full) {
             scan_publish(full);
-            if (g_scan.index[0] && (a || b || (mine && !base)))
+            if (g_scan.index[0] && !g_scan.others && (a || b || (mine && !base)))
                 ez2_songtable_save(full, g_root, g_scan.index);
         }
     }
@@ -392,7 +393,7 @@ static void scan_here(void)
         ez2_songtable_free(base);
     if (!t)
         return;
-    if (g_scan.index[0] && fresh)
+    if (g_scan.index[0] && !g_scan.others && fresh)
         ez2_songtable_save(t, g_root, g_scan.index);
     scan_publish(t);
     scan_take();
@@ -402,6 +403,12 @@ void ez2_usersongs_set_index(const char *path)
 {
     scan_join();
     snprintf(g_scan.index, sizeof g_scan.index, "%s", path ? path : "");
+}
+
+void ez2_usersongs_read_index(const char *path)
+{
+    ez2_usersongs_set_index(path);
+    g_scan.others = 1;
 }
 
 void ez2_usersongs_set_root(const char *dir)
@@ -740,6 +747,21 @@ int ez2_usersongs_is_bms(const char *key)
 
     return ez2_usersongs_dir(key, dir, sizeof dir) && read_song_ini(dir, &si) &&
            si.bms;
+}
+
+int ez2_usersongs_artist(const char *key, char *out, size_t n)
+{
+    char dir[2048];
+    SongIni si;
+
+    if (!out || !n)
+        return 0;
+    out[0] = 0;
+    if (!ez2_usersongs_dir(key, dir, sizeof dir) || !read_song_ini(dir, &si) || !si.artist[0])
+        return 0;
+    artist_only(si.artist);
+    snprintf(out, n, "%s", si.artist);
+    return out[0] != 0;
 }
 
 int ez2_usersongs_version(const char *key)

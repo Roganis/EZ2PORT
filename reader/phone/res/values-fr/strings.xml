@@ -1,13 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="title">CARTE JOUEUR</string>
-    <string name="ready">Posez le dos du téléphone contre le lecteur.\nL’écran doit être allumé. L’application n’a pas besoin d’être ouverte.</string>
-    <string name="off">Le NFC est désactivé. Touchez ici pour l’activer.</string>
-    <string name="none">Ce téléphone ne peut pas servir de carte.</string>
-    <string name="read">Carte lue par le lecteur.</string>
-    <string name="note">Votre nom, votre code et vos scores sont dans le jeu, pas dans ce téléphone.</string>
-    <string name="save">Exporter</string>
-    <string name="bring">Importer</string>
     <string name="saved">Carte enregistrée. Gardez le fichier pour vous : qui l’a possède votre carte.</string>
     <string name="not_saved">La carte n’a pas pu être enregistrée.</string>
     <string name="no_card">Ce fichier ne contient pas de carte joueur.</string>

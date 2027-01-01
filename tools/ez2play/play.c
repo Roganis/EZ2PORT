@@ -2587,6 +2587,7 @@ int play_chart(const PlayOpts *o, PlayResult *res)
     int next_auto = 0;
     int next_vol = 0;
     double end_ms = 0.0;
+    int phones_said = 0;
     double end_all_ms = 0.0;          /* the last record of ANY type */
     int end_all_type = 0;
     int end_ramp = 0;                 /* the end-of-round fade's tick count */
@@ -5589,6 +5590,17 @@ int play_chart(const PlayOpts *o, PlayResult *res)
                              green_number(ez2_readout_bpm(id.mode, (int)chart.bpm, to, ini.measure_scale), p));
                     fx.frame = 0;
                 }
+        }
+        if (!o->demo && !auto_play) {
+            static ez2_chart_id two;        /* 2P's own chart, when it is another one */
+            const PhoneSide by[EZ2_PLAYERS] = { { &sc, duo ? total_notes - total_p2 : total_notes, (int)id.tier, ini.level, 0, 0, 0 },
+                                                { &sc2, total_p2, (int)(own_chart ? two.tier : id.tier), ini2.level, 0, 0, 0 } };
+
+            if (own_chart && !phones_said)
+                ez2_chart_id_parse(o->p2_chart_path, &two);
+            phones_said = 1;
+            phones_play(id.mode_name, id.stem[0] ? id.stem : id.song,
+                        (now - LEAD_IN_MS) / (end_ms > LEAD_IN_MS ? end_ms - LEAD_IN_MS : 1.0), by, duo);
         }
         ezTraceClock(counting ? -1.0 : disp);   /* EZ2_TRACE_FRAMES: its steps */
 

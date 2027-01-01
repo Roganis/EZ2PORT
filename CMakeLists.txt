@@ -96,6 +96,7 @@ add_library(ez2core STATIC
   ez2/totp.c
   ez2/skill.c
   ez2/rankgrade.c
+  ez2/phoneapi.c
   ez2/lanecover.c
   ez2/session.c
   ez2/ranking.c
@@ -322,7 +323,7 @@ add_custom_target(ez2_version ALL
 function(ez2_dropin_target)
   set(stage ${CMAKE_CURRENT_BINARY_DIR}/dropin)
   set(copies)
-  foreach(t ez2play ez2lights ez2input ez2reader)
+  foreach(t ez2play ez2lights ez2input ez2reader ez2phones)
     if(TARGET ${t})
       list(APPEND copies
            COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -903,7 +904,8 @@ if(SDL3_FOUND)
     tools/ez2play/skinexport.c tools/ez2play/transition.c
     tools/ez2play/deck.c tools/ez2play/warm.c tools/ez2play/ahead.c
     tools/ez2play/samples.c
-    tools/ez2play/cards.c)
+    tools/ez2play/cards.c
+    tools/ez2play/phones.c)
   add_dependencies(ez2session ez2_version)
   target_include_directories(ez2session PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/gen)
   # ez2scene BEFORE the platform library: scene/lights.c calls the seam's
@@ -933,6 +935,14 @@ if(SDL3_FOUND)
     # A console program gets a window of its own from a game that has let its
     # console go: one for each reader, in front of the game (the cabinet).
     set_target_properties(ez2reader PROPERTIES WIN32_EXECUTABLE ON)
+  endif()
+
+  # The phones in the room: the network on one side, the port's pipe on the other.
+  add_executable(ez2phones tools/ez2phones.c)
+  target_link_libraries(ez2phones PRIVATE ez2core)
+  if(WIN32)
+    target_link_libraries(ez2phones PRIVATE ws2_32 iphlpapi)
+    set_target_properties(ez2phones PROPERTIES WIN32_EXECUTABLE ON)
   endif()
 
   # The whole loop, end to end: an auto-play run must judge every note KOOL
@@ -1183,6 +1193,14 @@ if(NOT EZ2_EDITOR_PYTHON AND Python3_Interpreter_FOUND)
   set(EZ2_EDITOR_PYTHON ${Python3_EXECUTABLE})   # it will say why it skips
 endif()
 
+
+# What the phones are told, over this machine's own network.
+if(TARGET ez2phones AND UNIX AND EZ2_EDITOR_PYTHON)
+  add_test(NAME phones
+           COMMAND ${EZ2_EDITOR_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_phones.py
+                   $<TARGET_FILE:ez2phones>)
+  set_tests_properties(phones PROPERTIES PASS_REGULAR_EXPRESSION "PASSED" TIMEOUT 120)
+endif()
 
 # The card reader's wire, against a reader made of a pseudo-terminal.
 if(TARGET ez2reader AND UNIX AND EZ2_EDITOR_PYTHON)

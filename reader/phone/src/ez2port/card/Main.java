@@ -2,67 +2,207 @@
  * Part of EZ2PORT. See ../../LICENSE. */
 package ez2port.card;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.nfc.NfcAdapter;
 import android.nfc.cardemulation.CardEmulation;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.view.Gravity;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 
-/** One screen: the card, and whether the phone is ready to be one. */
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/** The window: the pages of assets/ui, which are the app's own, and what they ask of the phone.
+ *
+ *  They live at an address that is nobody's (.invalid) and nothing is loaded from anywhere but here:
+ *  shouldInterceptRequest answers everything, out of the app or out of the game (Cabinet). The card
+ *  itself is Tap, which needs none of this. */
 public final class Main extends Activity {
-    private static final int BACK = 0xFF0B1622, CYAN = 0xFF27C7F5, WHITE = 0xFFFFFFFF, DIM = 0xFF8FA9BC, RED = 0xFFFF6B6B;
+    private static final String HOME = "https://ez2port.invalid";
     private static final int EXPORT = 1, IMPORT = 2;
-    private TextView state, number;
-    private final Runnable idle = this::show;
+    private WebView web;
+    private volatile String place;
+    private volatile boolean finding;
+    private boolean read;
+    private final Runnable idle = () -> {
+        read = false;
+        tell();
+    };
+    private final BroadcastReceiver nfc = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context c, Intent i) { tell(); }
+    };
 
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        LinearLayout all = column(BACK, 0);
-        all.setPadding(dp(24), dp(24), dp(24), dp(24));
-
-        LinearLayout card = column(CYAN, 18);
-        card.addView(text(getString(R.string.title), 14, BACK, true));
-        number = text("", 22, BACK, true);
-        card.addView(number);
-        showNumber();
-        all.addView(card, new LinearLayout.LayoutParams(-1, dp(190)));
-
-        state = text("", 18, WHITE, false);
-        state.setOnClickListener(v -> {
-            NfcAdapter n = NfcAdapter.getDefaultAdapter(this);
-            if (n != null && !n.isEnabled()) startActivity(new Intent(Settings.ACTION_NFC_SETTINGS));
-        });
-        all.addView(state);
-        all.addView(text(getString(R.string.note), 14, DIM, false));
-
-        LinearLayout row = new LinearLayout(this);
-        row.setGravity(Gravity.CENTER);
-        row.addView(button(R.string.save, () -> startActivityForResult(
-                new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TITLE, "ez2port-card.txt"), EXPORT)));
-        row.addView(button(R.string.bring, () -> startActivityForResult(
-                new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT)));
-        all.addView(row);
-        setContentView(all);
+        place = Cabinet.place(saved().getString("game", null));
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF02060D);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100);
+        web.setWebViewClient(new Pages());
+        web.addJavascriptInterface(new Phone(), "Phone");
+        /* a phone that draws behind its bars would put the headings under the clock */
+        if (Build.VERSION.SDK_INT >= 30)
+            web.setOnApplyWindowInsetsListener((v, i) -> {
+                android.graphics.Insets e = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
+                ((android.view.View) v.getParent()).setPadding(e.left, e.top, e.right, e.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        setContentView(web);
+        ((android.view.View) web.getParent()).setBackgroundColor(0xFF02060D);
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+        web.loadUrl(HOME + "/ui/index.html");
     }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+
+    private void back() {
+        if (web.canGoBack()) web.goBack();
+        else finish();
+    }
+
+    @SuppressWarnings("deprecation")    /* phones before Android 13 */
+    @Override
+    public void onBackPressed() { back(); }
+
+    private SharedPreferences saved() { return getSharedPreferences("game", MODE_PRIVATE); }
+
+    /* ---- the pages ---- */
+
+    private final class Pages extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return !at(r.getUrl()); }
+
+        private boolean at(Uri u) { return (u.getScheme() + "://" + u.getAuthority()).equals(HOME); }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+            Uri u = r.getUrl();
+            String path = u.getPath(), q = u.getEncodedQuery(), game = place;
+            if (!at(u) || path == null || !"GET".equals(r.getMethod())) return page(404, "text/plain", new byte[0]);
+            if (Cabinet.passes(path)) {
+                Cabinet.Answer a = game == null ? Cabinet.none() : Cabinet.get(game, u.getEncodedPath() + (q == null ? "" : "?" + q));
+                return page(a.status, a.type, a.body);
+            }
+            if (!path.matches("/ui/[a-z0-9]+\\.(html|css|js|webp)")) return page(404, "text/plain", new byte[0]);
+            try {
+                InputStream i = getAssets().open(path.substring(1));
+                String type = path.endsWith("html") ? "text/html" : path.endsWith("css") ? "text/css"
+                        : path.endsWith("js") ? "text/javascript" : "image/webp";
+                return new WebResourceResponse(type, path.endsWith("webp") ? null : "utf-8", i);
+            } catch (IOException e) {
+                return page(404, "text/plain", new byte[0]);
+            }
+        }
+
+        private WebResourceResponse page(int status, String type, byte[] body) {
+            String say = status == 200 ? "OK" : status == 404 ? "Not Found" : "No Game";
+            return new WebResourceResponse(type, type.startsWith("image") ? null : "utf-8", status, say,
+                    Collections.singletonMap("Cache-Control", type.startsWith("image") ? "max-age=86400" : "no-store"),
+                    new ByteArrayInputStream(body));
+        }
+    }
+
+    /** What the pages may ask, on a thread of theirs. */
+    @SuppressWarnings("unused")
+    public final class Phone {
+        @JavascriptInterface
+        public String state() { return now().toString(); }
+
+        @JavascriptInterface
+        public void save() {
+            runOnUiThread(() -> startActivityForResult(
+                    new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TITLE, "ez2port-card.txt"), EXPORT));
+        }
+
+        @JavascriptInterface
+        public void bring() {
+            runOnUiThread(() -> startActivityForResult(
+                    new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT));
+        }
+
+        @JavascriptInterface
+        public void settings() { runOnUiThread(() -> startActivity(new Intent(Settings.ACTION_NFC_SETTINGS))); }
+
+        /** The game's address as typed; nothing = forget it. */
+        @JavascriptInterface
+        public void host(String typed) { keep(Cabinet.place(typed)); }
+
+        @JavascriptInterface
+        public void find() {
+            synchronized (Main.this) {
+                if (finding) return;
+                finding = true;
+            }
+            new Thread(() -> {
+                String at = Cabinet.find();
+                finding = false;
+                if (at != null && !at.equals(place)) {
+                    keep(at);
+                    runOnUiThread(Main.this::tell);
+                }
+            }).start();
+        }
+    }
+
+    private void keep(String at) {
+        place = at;
+        saved().edit().putString("game", at).apply();
+    }
+
+    private JSONObject now() {
+        NfcAdapter n = NfcAdapter.getDefaultAdapter(this);
+        String id = Card.text(Store.id(this));
+        try {
+            return new JSONObject().put("id", id).put("who", Cabinet.who(id)).put("host", place == null ? "" : place)
+                    .put("nfc", n == null || !can() ? "none" : n.isEnabled() ? "ready" : "off").put("read", read);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private void tell() { web.evaluateJavascript("window.onPhone && onPhone(" + now() + ")", null); }
+
+    /* ---- the card's file ---- */
 
     @Override
     protected void onActivityResult(int what, int result, Intent data) {
@@ -97,34 +237,29 @@ public final class Main extends Activity {
             return;
         }
         final byte[] now = id;
-        new AlertDialog.Builder(this).setMessage(getString(R.string.sure, spaced(now))).setNegativeButton(android.R.string.cancel, null)
+        String shown = Card.text(now).replaceAll("(.{4})(?!$)", "$1 ");
+        new AlertDialog.Builder(this).setMessage(getString(R.string.sure, shown)).setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (d, w) -> {
                     toast(Store.put(this, now) ? R.string.brought : R.string.not_saved);
-                    showNumber();
+                    tell();
                 }).show();
     }
 
-    private void showNumber() { number.setText(spaced(Store.id(this))); }
-
-    private static String spaced(byte[] id) { return Card.text(id).replaceAll("(.{4})(?!$)", "$1 "); }
-
     private void toast(int what) { Toast.makeText(this, what, Toast.LENGTH_LONG).show(); }
 
-    private Button button(int label, Runnable then) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setOnClickListener(v -> then.run());
-        return b;
-    }
+    /* ---- the reader ---- */
 
     @Override
     protected void onResume() {
         super.onResume();
-        show();
+        web.onResume();
+        registerReceiver(nfc, new IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED));
+        tell();
         Tap.seen = () -> runOnUiThread(() -> {
-            say(R.string.read, CYAN);
-            state.removeCallbacks(idle);
-            state.postDelayed(idle, 3000);
+            read = true;
+            tell();
+            web.removeCallbacks(idle);
+            web.postDelayed(idle, 3000);
         });
         CardEmulation e = emulation();
         if (e != null) e.setPreferredService(this, new ComponentName(this, Tap.class));
@@ -133,9 +268,12 @@ public final class Main extends Activity {
     @Override
     protected void onPause() {
         Tap.seen = null;
-        state.removeCallbacks(idle);
+        web.removeCallbacks(idle);
+        read = false;
+        unregisterReceiver(nfc);
         CardEmulation e = emulation();
         if (e != null) e.unsetPreferredService(this);
+        web.onPause();
         super.onPause();
     }
 
@@ -147,40 +285,4 @@ public final class Main extends Activity {
     private boolean can() {
         return getPackageManager().hasSystemFeature(PackageManager.FEATURE_NFC_HOST_CARD_EMULATION);
     }
-
-    private void show() {
-        NfcAdapter n = NfcAdapter.getDefaultAdapter(this);
-        if (n == null || !can()) say(R.string.none, RED);
-        else if (!n.isEnabled()) say(R.string.off, RED);
-        else say(R.string.ready, WHITE);
-    }
-
-    private void say(int what, int colour) {
-        state.setText(what);
-        state.setTextColor(colour);
-    }
-
-    private LinearLayout column(int colour, int round) {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setGravity(Gravity.CENTER);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(colour);
-        g.setCornerRadius(dp(round));
-        l.setBackground(g);
-        return l;
-    }
-
-    private TextView text(String s, int size, int colour, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(size);
-        t.setTextColor(colour);
-        t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(8), dp(16), dp(8), dp(16));
-        if (bold) t.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        return t;
-    }
-
-    private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
 }

@@ -213,6 +213,10 @@ int ez2_portcfg_load(const char *path, ez2_portcfg *c)
             snprintf(c->audio_device, sizeof c->audio_device, "%s", val);
         } else if (match(key, "CardReader")) {
             snprintf(c->card_reader, sizeof c->card_reader, "%s", val[0] ? val : "off");
+        } else if (match(key, "Phones")) {
+            v = pick(val, kOnOff, 2);
+            if (v >= 0)
+                c->phones = v;
         } else if (match(key, "Language")) {
             snprintf(c->language, sizeof c->language, "%s", val);
         } else if (match(key, "Themes")) {
@@ -438,6 +442,10 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         "; (COM3, /dev/ttyACM0), or two, one a player (COM3, COM4). auto finds\n"
         "; both. A card brings its player's options\n"
         "CardReader  = %s\n"
+        "; phones on this machine's network, with the EZ2PORT Card app, see the\n"
+        "; scores, the players and the song being played. Nothing can be changed\n"
+        "; from there. Windows asks once whether ez2phones may use the network\n"
+        "Phones      = %s\n"
         "; the swap waits for the screen's refresh: one whole frame per\n"
         "; refresh on the cabinet's 60 Hz screen, no tearing\n"
         "Vsync       = %s\n"
@@ -484,6 +492,7 @@ int ez2_portcfg_save(const char *path, const ez2_portcfg *c)
         ez2_portcfg_overlay_name(c->perf_overlay),
         ez2_portcfg_onoff_name(c->update_check),
         c->card_reader,
+        ez2_portcfg_onoff_name(c->phones),
         ez2_portcfg_onoff_name(c->vsync),
         ez2_portcfg_onoff_name(c->hard_sync),
         ez2_portcfg_onoff_name(c->scenes),

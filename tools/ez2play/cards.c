@@ -2469,6 +2469,16 @@ void cards_name(int side, char *name, size_t n)
         snprintf(name, n, "%s", s->card.name);
 }
 
+void cards_file(int side, char *id, size_t n)
+{
+    const Side *s = player(side);
+    char is[EZ2_CARD_ID + 1] = "";
+
+    if (s)
+        id_of(s, is);
+    snprintf(id, n, "%s", is);
+}
+
 void cards_named(int side, const char *name)
 {
     char t[EZ2_RANK_NAME + 1];

@@ -103,7 +103,7 @@ The first build fetches the touch driver.
 
 - **The screens:** `main/ui.cpp`. `sh art/sim/sim.sh OUT` plays through them all on a PC and leaves pictures of them in `OUT`.
 - **Pictures and letters:** `python3 art/assets.py` makes `main/assets.bin` and `main/assets.h`.
-- **The phone app:** `phone/build.sh OUT.apk`, with the Android SDK. It needs no Gradle.
+- **The phone app:** `phone/build.sh OUT.apk`, with the Android SDK. It needs no Gradle. Its pages are in `phone/assets/ui`; `phone/art` draws their pictures with Blender. What they show comes from `ez2phones`, which the game runs with `Phones = on`.
 - **The link to the game:** `main/link.h`. Lines of JSON, `@NFC` to the game and `@CMD` from it, as in [Plugins](https://github.com/Roganis/EZ2PORT/wiki/Plugins).
 - **Speed:** the wire to the screen carries about half a picture in a 60th of a second, so only the 8x8 tiles that changed are drawn and sent (`main/gfx.cpp`).
 

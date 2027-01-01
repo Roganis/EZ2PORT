@@ -2,11 +2,15 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later. Part of EZ2PORT. See ../../LICENSE. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="ez2port.card">
     <uses-permission android:name="android.permission.NFC" />
+    <!-- The game on the same network (Cabinet.java), which speaks plain HTTP. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.nfc.hce" android:required="true" />
     <!-- The card goes with the phone's own backup, and so to the next phone. -->
     <application android:label="@string/app" android:icon="@drawable/icon" android:allowBackup="true"
-        android:fullBackupContent="true" android:theme="@android:style/Theme.Material.NoActionBar">
-        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask">
+        android:fullBackupContent="true" android:theme="@android:style/Theme.Material.NoActionBar"
+        android:usesCleartextTraffic="true" android:enableOnBackInvokedCallback="true">
+        <activity android:name=".Main" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

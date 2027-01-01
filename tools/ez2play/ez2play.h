@@ -1049,6 +1049,19 @@ const ez2_covers *cards_cover(int player);  /* the lane cover and the lift, as i
 void cards_play_end(void);
 void cards_name(int side, char *name, size_t n);
 void cards_named(int side, const char *name);
+void cards_file(int side, char *id, size_t n);          /* what names the player's files; "" = no card */
+
+/* The phones in the room (phones.c). */
+typedef struct PhoneSide {
+    const ez2_score *sc;
+    long  notes;
+    int   tier, level;
+    int   failed, grade, all;           /* once the song is over */
+} PhoneSide;
+void phones_open(const char *root, const char *exe);
+void phones_screen(const char *screen);
+void phones_play(const char *mode, const char *song, double pos, const PhoneSide s[EZ2_PLAYERS], int duo);
+void phones_result(const PlayResult *r);
 void select_fx_lamps(ez2_mode mode, SelectState *st);
 void select_opts_load(SelectState *st, const char *root, const char *mode_name);
 void select_opts_slide(SelectState *st);

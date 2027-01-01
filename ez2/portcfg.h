@@ -42,6 +42,7 @@
  *     PerfOverlay = off        ; off | fps | full: frame rate in a corner
  *     UpdateCheck = on         ; off | on: ask at launch whether a release is out
  *     CardReader = off         ; off | auto | its serial port
+ *     Phones    = off          ; off | on: the phone app's scores and live page
  *     Fullscreen = on          ; off | on | exclusive (a display mode of the window's size)
  *     Vsync     = on           ; off | on: the swap waits for the refresh
  *     HardSync  = on           ; off | on: wait for the GPU after each presented swap
@@ -205,6 +206,9 @@ typedef struct ez2_portcfg {
      * wire, on the port it finds or the one named (COM3, /dev/ttyACM0). A card
      * brings its player's options and keeps them (ez2/cardprofile.h). */
     char   card_reader[2 * EZ2_PORTCFG_DEV];    /* or two, with a comma */
+    /* `Phones = off | on`: run ez2phones, which shows the phones on this network the
+     * scores and the song being played (ez2/phoneapi.h). It opens a port, so off. */
+    int    phones;
     /* THE TEST MENU'S GAME OPTION PAGE, persisted here because the port never
      * writes the game's own EZ2AC.ini (the original commits CreditCoins and
      * AdvSound into it, TestGameOption @0x475220). -1 = not set: the

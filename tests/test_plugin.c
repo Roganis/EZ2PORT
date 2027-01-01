@@ -254,9 +254,9 @@ int main(int argc, char **argv)
         args[0] = argv[0];
         args[1] = "--talk";
         args[2] = 0;
-        check(ezPluginStart(cmd) == 1 && ezPluginStartArgs(args) == 1 &&
-              ezPluginStart(cmd) == 1, "three run at once");
-        check(ezPluginStart(cmd) == 0, "and not four");
+        check(ezPluginStart(cmd) == 1 && ezPluginStartArgs(args) == 2 &&
+              ezPluginStart(cmd) == 1 && ezPluginStart(cmd) == 1, "four run at once, and it is known which");
+        check(ezPluginStart(cmd) == 0, "and not five");
         check(ezPluginRead(line, sizeof line) == 0 && SDL_GetTicks() - t < 1000,
               "nothing said yet is nothing, at once");
         ezPluginSendTo(0, "{}\n");

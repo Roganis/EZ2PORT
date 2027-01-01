@@ -75,6 +75,8 @@ int ez2_usersongs_dir(const char *key, char *out, size_t n);
  * song.ini. Both from the main thread; the index is set before the first. */
 void ez2_usersongs_set_index(const char *path);
 void ez2_usersongs_scan(void);
+/* The same index, for a program beside the game: it is the game's, and not written. */
+void ez2_usersongs_read_index(const char *path);
 
 /* For the log: how long the last look took until a merge could use it, and in
  * all (0 while it goes on), and how many songs it had to read. Returns how many
@@ -102,6 +104,9 @@ int ez2_usersongs_asset(const char *key, const char *kind, char *out, size_t n);
 
 /* 1 when `key` is a package made from a BMS song (its [Song] Converter). */
 int ez2_usersongs_is_bms(const char *key);
+
+/* Who made `key`, when its song.ini says so; without who made its video or its notes. */
+int ez2_usersongs_artist(const char *key, char *out, size_t n);
 
 /* The game `key` is from, when its song.ini says so ([Song] Version, 0..18 as
  * in the game's own table: Version\\version_NN); -1 = a song of its own. */

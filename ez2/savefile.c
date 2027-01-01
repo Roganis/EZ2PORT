@@ -24,9 +24,22 @@ int ez2_savefile_replace(const char *from, const char *to)
 {
 #ifdef _WIN32
     /* rename() refuses an existing target here, and removing it first is the
-     * very gap this file is about. */
-    return MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING |
-                                 MOVEFILE_WRITE_THROUGH) != 0;
+     * very gap this file is about. A file somebody has open cannot be
+     * replaced: ez2phones reads the cards, and has each for a moment only. */
+    int tries;
+
+    for (tries = 0;; tries++) {
+        DWORD e;
+
+        if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING |
+                                  MOVEFILE_WRITE_THROUGH))
+            return 1;
+        e = GetLastError();
+        if (tries == 10 ||
+            (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION))
+            return 0;
+        Sleep(10);
+    }
 #else
     char dir[2048];
     char *slash;
