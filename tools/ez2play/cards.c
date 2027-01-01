@@ -18,7 +18,9 @@
  * TWO SIDES. A reader says which side of the cabinet it is on, and its card is
  * that player's: options, panel skin, speed and name, and nothing of the other
  * one's. A lone player's card is their own side's, or else the other's, as with
- * one reader for the cabinet. JUDGEMENT CHANGE and the auto assist are the
+ * one reader for the cabinet. In their song it is that reader alone which has the
+ * song's page and is listened to: the other one stays as it was, nobody playing
+ * there. JUDGEMENT CHANGE and the auto assist are the
  * stage's and not a side's: player one's card has the say.
  *
  * ONE SET OF PLAYERS FOR BOTH READERS: a card that is tapped is answered at once,
@@ -94,6 +96,7 @@ static struct {
     Side        side[EZ2_PLAYERS];
     int         of[EZ_PLUGINS];         /* a program's side + 1; 0 = never heard */
     int         told[EZ_PLUGINS];       /* ...and it said so itself */
+    int         paged[EZ_PLUGINS];      /* it has the song's page up */
     int         ask[EZ_PLUGINS];        /* to be asked for the players it has */
     int         playing;
     int         duo;                    /* two play it, however the song was started */
@@ -1361,6 +1364,23 @@ void cards_setup_page(int frame_limit, const char *shot)
 #define PLAY_LOOK_MS 8.0
 #define PLAY_SAY_MS  60.0               /* a dial being spun is not sent at every step */
 
+/* Whose song reader `k` has: a player, or -1 for nobody. One player's is the reader
+ * with their card, or their side's, or the only one there is. */
+static int plays_on(int k)
+{
+    int want, i;
+
+    if (!C.of[k])
+        return -1;
+    if (C.duo)
+        return C.of[k] - 1;
+    want = (int)(cover_side(0) - C.side) + 1;
+    for (i = 0; i < EZ_PLUGINS; i++)
+        if (C.of[i] == want)
+            return C.of[k] == want ? 0 : -1;
+    return 0;
+}
+
 int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int green[EZ2_PLAYERS],
                     int duo, int rungs, int step[EZ2_PLAYERS])
 {
@@ -1379,10 +1399,11 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
         C.said_at = 0.0;
         for (k = 0; k < EZ2_PLAYERS; k++)
             C.side[k].said = C.side[k].green = 0;
-        for (k = 0; k < EZ_PLUGINS; k++)
-            if (C.of[k] && ez2_card_msg_cover(out, sizeof out,
-                                              &cover_side(duo ? C.of[k] - 1 : 0)->cover))
+        for (k = 0; k < EZ_PLUGINS; k++) {
+            C.paged[k] = 0;
+            if (plays_on(k) >= 0 && ez2_card_msg_cover(out, sizeof out, &cover_side(plays_on(k))->cover))
                 ezPluginSendTo(k, out);
+        }
     }
     C.play_at = now;
     step[0] = step[1] = 0;
@@ -1392,16 +1413,18 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
         if (!ez2_card_event_parse(line, &e))
             continue;
         if (e.what == EZ2_CARD_SPEED) {
-            int p = duo ? (int)(side_of(from, &e) - C.side) : 0;
+            int p;
 
-            if (e.step) {
+            (void)side_of(from, &e);
+            p = plays_on(from);
+            if (e.step && p >= 0) {
                 step[p] += !rungs ? e.step : e.step < 0 ? -1 : 1;
                 any = 1;
             }
         } else if (e.what == EZ2_CARD_COVER) {
-            Side *s = side_of(from, &e);
-
-            cover_take(duo ? s : cover_side(0), &e);
+            (void)side_of(from, &e);
+            if (plays_on(from) >= 0)
+                cover_take(cover_side(plays_on(from)), &e);
         } else if (e.what == EZ2_CARD_HELLO) {
             (void)side_of(from, &e);
             C.ask[from] = 1;
@@ -1417,11 +1440,17 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
     }
     if (now - C.said_at >= PLAY_SAY_MS)
         for (k = 0; k < EZ_PLUGINS; k++) {
-            Side *s = C.of[k] ? &C.side[C.of[k] - 1] : 0;
-            int v = s ? pct[duo ? C.of[k] - 1 : 0] : 0;
+            const int p = plays_on(k);
+            Side *s = p >= 0 ? &C.side[C.of[k] - 1] : 0;
+            int v = s ? pct[p] : 0;
 
-            if (s && s->said && s->green != green[duo ? C.of[k] - 1 : 0]) {
-                s->green = green[duo ? C.of[k] - 1 : 0];
+            if (!s && C.paged[k]) {     /* the player's own came up meanwhile */
+                if (ez2_card_msg_speed(out, sizeof out, 0, 0, 0))
+                    ezPluginSendTo(k, out);
+                C.paged[k] = 0;
+            }
+            if (s && s->said && s->green != green[p]) {
+                s->green = green[p];
                 if (ez2_card_msg_green(out, sizeof out, s->green))
                     ezPluginSendTo(k, out);
                 C.said_at = now;
@@ -1430,6 +1459,7 @@ int cards_play_tick(const char *song, const int pct[EZ2_PLAYERS], const int gree
                 continue;
             if (ez2_card_msg_speed(out, sizeof out, s->said ? 0 : song, v, rungs))
                 ezPluginSendTo(k, out);
+            C.paged[k] = 1;
             s->said = v;
             C.said_at = now;
         }

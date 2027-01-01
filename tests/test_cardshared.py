@@ -10,7 +10,9 @@ Part of the EZ2DECOMP port. See ../LICENSE.
   * a card tapped is answered with its player, or with nobody, on a menu;
   * and in a song, where a list that comes is asked for again afterwards;
   * a sign-in is known to the other reader at once, and so are options changed there;
-  * a reader that missed the answer is put right at the sign-in.
+  * a reader that missed the answer is put right at the sign-in;
+  * one player's song is on their own reader: the other one hears nothing of it and
+    changes nothing, unless it is the only one or has the player's card.
 
 It needs the game (EZ2_ROOT and EZ2_EXE) and skips without it.
 """
@@ -28,7 +30,8 @@ def player(uid, name, plays, **opts):
 
 
 class Reader:
-    def __init__(self, side, players):
+    def __init__(self, side, players, card=None):
+        self.card = card
         self.a, b = pty.openpty()
         tty.setraw(b)
         self.name, self.side, self.players, self.heard, self.begun = os.ttyname(b), side, players, [], False
@@ -48,6 +51,8 @@ class Reader:
                 if b"HOST CONNECTED" in l and not self.begun:
                     self.begun = True
                     self.say(ev="hello", side=self.side, fw=8)
+                    if self.card:
+                        self.say(ev="signin", uid=self.card, name=self.card)
                 m = json.loads(l[5:])
                 if m["cmd"] == "players":
                     for p in self.players:
@@ -79,7 +84,7 @@ def main():
         return 77
     shutil.rmtree(scratch, ignore_errors=True)
 
-    def start(name, readers, args, file=None):
+    def start(name, readers, args, file=None, script=None):
         d = os.path.join(scratch, name)
         os.makedirs(os.path.join(d, "ez2port", "cards"))
         if file:
@@ -90,6 +95,10 @@ def main():
         env = dict(os.environ, XDG_CONFIG_HOME=d, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy")
         for k in ("EZ2_FAITHFUL", "EZ2_THEME", "EZ2_ORACLE_OUT", "EZ2_ORACLE_SCRIPT"):
             env.pop(k, None)
+        if script:
+            env.update(EZ2_ORACLE_SCRIPT=os.path.join(d, "run.osc"), EZ2_ORACLE_MAX_FRAMES="60000")
+            with open(env["EZ2_ORACLE_SCRIPT"], "w") as f:
+                f.write(script)
         return subprocess.Popen([ez2play, "--root", game, "--exe", exe, "--no-bga", *args], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), os.path.join(d, "ez2port", "cards")
 
@@ -141,8 +150,34 @@ def main():
             g.kill()
             g.wait()
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        m, s = [f.result() for f in (pool.submit(menus), pool.submit(song))]
+    def alone(name, sides, card=0):
+        """One player on the left: which readers had the song, and whose keys were heard."""
+        readers = [Reader(k, [], "EE01" if k == card else None) for k in sides]
+        g, cards = start(name, readers, ["--select", "--mode", "StreetMix", "--auto"],     # by the song list: a card signs in there
+                         script="screen select\nat 150\npress p1k1 3\nwait 40\npress p1k1 3\n")
+        paged = lambda m: m["cmd"] == "speed" and m["pct"] > 0
+        try:
+            end = time.time() + 60.0
+            while time.time() < end and not any(x.until(paged, 0, 0.0) or any(map(paged, x.heard)) for x in readers):
+                time.sleep(0.02)
+            time.sleep(1.0)
+            r = {"song": [x.side for x in readers if any(map(paged, x.heard))], "moved": []}
+            for x in readers:                       # each in turn: a speed key, and a cover
+                n = [len(y.heard) for y in readers]
+                x.say(ev="speed", step=25)
+                time.sleep(0.6)
+                x.say(ev="cover", on=1, skin=0, at=50, lon=0, lskin=0, lat=20)
+                time.sleep(0.6)
+                new = [m["cmd"] for y, k in zip(readers, n) for m in y.heard[k:]]
+                r["moved"] += [(x.side, c) for c in ("speed", "green") if c in new]
+            return r
+        finally:
+            g.kill()
+            g.wait()
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        m, s, both, one, theirs = [f.result() for f in (pool.submit(menus), pool.submit(song), pool.submit(alone, "both", (1, 2)),
+                                                        pool.submit(alone, "one", (2,)), pool.submit(alone, "theirs", (1, 2), 2))]
     who = lambda p: p and (p.get("name"), p.get("plays"), p.get("pin"))
     check(m["files"] == 2, "the players the readers had are in the game", m["files"])
     check(who(m["alice"]) == ("ALICE", 3, PIN) and m["alice"]["opts"] == {"NoteArrange": 1, "NoteSkin": 4} and
@@ -156,6 +191,10 @@ def main():
     check(who(m["still"]) == ("ALICE", 3, PIN) and m["still"]["opts"]["NoteSkin"] == 4, "...and changes nothing", m["still"])
     check(s["song"] and s["files"] == 1 and who(s["alice"]) == ("ALICE", 3, PIN) and s["took"] < 1.0, "in a song a card is answered too", s)
     check(s["not now"] == 1 and not s["asked"], "...and no file is written", s)
+    only = lambda k: {"song": [k], "moved": [(k, "speed"), (k, "green")]}
+    check(both == only(1), "one player's song is on their reader alone, and the other one's keys are nothing", both)
+    check(one == only(2), "...on the only one there is, whichever side it says", one)
+    check(theirs == only(2), "...and on the one that has their card", theirs)
     shutil.rmtree(scratch, ignore_errors=True)
     print("test_cardshared: %s" % ("%d FAILED" % len(FAILED) if FAILED else "PASSED"))
     return 1 if FAILED else 0
